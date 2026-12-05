@@ -1,0 +1,98 @@
+# Verification
+
+How to prove the work is correct before declaring it complete.
+
+## Core rules
+
+1. **Evidence over prose.** A claim of correctness rests on command output
+   you observed in this session, not on your description of what the code
+   should do.
+2. **Freshness.** A PASS is **stale** if any relevant file changed after
+   the run. Re-run the affected checks after every subsequent edit.
+3. **No retroactive claims.** Never say a build, test, lint, or deployment
+   succeeded unless it was actually executed and its result observed.
+4. **Honest gaps.** If a check cannot be performed (no toolchain, missing
+   credentials, environment limits), say so explicitly and list it as
+   unverified.
+
+## Verification hierarchy
+
+Prefer executable evidence over prose, in this order:
+
+| Rank | Evidence | Example |
+|---|---|---|
+| 1 | External integration / runtime execution | Start the server, hit the endpoint, observe the response |
+| 2 | Project tests | `npm test`, `pytest`, `go test ./...` |
+| 3 | Compiler / type checker | `tsc --noEmit`, `go build`, `javac` |
+| 4 | Deterministic static analysis | `eslint`, `ruff`, `vet` |
+| 5 | Executable reproducer | A failing test written first, made to pass |
+| 6 | Structural / diff invariant | Diff contains only intended files; no stray changes |
+| 7 | Independent model review | A second pass or subagent reviewing the diff |
+| 8 | Same-model self-review | Supplementary only -- never completion evidence |
+
+Ranks 1-4 are objective. Rank 5 is the gold standard for bug fixes. Rank 8
+can inform confidence but can never satisfy a completion claim by itself.
+
+## Verdict format
+
+Every verification pass ends with exactly one of:
+
+```text
+VERDICT: PASS
+```
+
+```text
+VERDICT: FAIL -- [reason]
+[failing output pasted verbatim]
+```
+
+No hedged verdicts. "Mostly passing" is a FAIL with a reason.
+
+## Escalation path
+
+Scale verification to blast radius and effort profile:
+
+1. **Targeted** -- run the checks that touch the files you changed (the
+   test file for the changed module, lint on changed files). *Minimum for
+   every task.*
+2. **Neighborhood** -- add tests and checks for direct callers and shared
+   modules the change could affect. *Default for `compact` planning.*
+3. **Regression** -- run the full test suite. *Required for `deep`
+   planning, shared-module changes, and any refactor.*
+4. **Full CI** -- the project's complete pipeline (build, test, lint,
+   type-check, any gates). *Required before claiming a migration or
+   release-grade change is done.*
+
+If an escalation level cannot be run, report which level was reached and
+what remains unverified.
+
+## Reproducer recipe (for bugs)
+
+1. Write a test that **fails** for the reported reason -- paste the failing
+   output.
+2. Make the minimal change that fixes the root cause -- not the symptom.
+3. Re-run: the test now passes, and the surrounding tests still pass.
+4. Verdict with both outputs.
+
+If the fix addresses a symptom rather than the root cause, say so and
+identify the root cause before proceeding.
+
+## Regression check
+
+After any fix or change:
+
+- Identify what previously worked that could break (callers, dependents,
+  behavior the change touches).
+- Run the checks covering those areas.
+- Inspect the final diff: only intended files changed, no unrelated
+  edits rode along.
+
+## Stale evidence example
+
+```text
+10:00  pytest tests/auth/  -> PASS
+10:05  edit src/auth/session.py
+10:06  "tests pass"       <- STALE. Re-run pytest tests/auth/ now.
+```
+
+The edit at 10:05 invalidated the 10:00 PASS for anything the edit touched.
