@@ -22,8 +22,14 @@ SECRET_PATTERNS = [
     ("GitHub Token", re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}\b")),
     ("Private Key Header", re.compile(r"-----BEGIN (?:RSA|EC|OPENSSH|DSA|PRIVATE) KEY-----")),
     (
+        "Database URI With Credentials",
+        re.compile(r"(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis)://[^:\s/]+:[^@\s]+@"),
+    ),
+    (
         "Hardcoded Password/Secret",
-        re.compile(r"""(?i)\b(?:password|secret|api_key|apikey)\s*[:=]\s*["'][^"']{6,}["']"""),
+        re.compile(
+            r"""(?i)\b(?:password|secret|api_key|apikey|jwt_secret|client_secret|private_key)\s*[:=]\s*["'][^"']{6,}["']"""
+        ),
     ),
 ]
 
@@ -32,6 +38,17 @@ DEBUG_PATTERNS = [
     ("debugger", re.compile(r"\bdebugger\s*;")),
     ("pdb.set_trace", re.compile(r"\bpdb\.set_trace\s*\(")),
     ("breakpoint()", re.compile(r"\bbreakpoint\s*\(")),
+]
+
+SECURITY_PATTERNS = [
+    (
+        "TLS verification disabled",
+        re.compile(r"(?:\bverify\s*=\s*False\b|\brejectUnauthorized\s*:\s*false\b|NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*[\"']?0)"),
+    ),
+    ("Unsafe pickle deserialization", re.compile(r"\bpickle\.loads?\s*\(")),
+    ("Unsafe yaml.load (use safe_load)", re.compile(r"\byaml\.load\s*\((?!.*(?:SafeLoader|CSafeLoader))")),
+    ("Subprocess with shell enabled", re.compile(r"\bshell\s*=\s*True\b")),
+    ("JWT 'none' algorithm", re.compile(r"""(?i)\b(?:alg|algorithms)\s*[:=]\s*[\["']*none["'\]]*""")),
 ]
 
 
@@ -52,9 +69,10 @@ def get_repo_root(cwd: Path) -> Path | None:
     return Path(res.stdout.strip())
 
 
-def scan_added_lines(diff_text: str) -> tuple[list[str], list[str]]:
+def scan_added_lines(diff_text: str) -> tuple[list[str], list[str], list[str]]:
     secrets_found: list[str] = []
     debug_found: list[str] = []
+    security_warnings: list[str] = []
     current_file = "<unknown>"
 
     for raw_line in diff_text.splitlines():
@@ -71,8 +89,11 @@ def scan_added_lines(diff_text: str) -> tuple[list[str], list[str]]:
         for label, pat in DEBUG_PATTERNS:
             if pat.search(line):
                 debug_found.append(f"{current_file}: leftover {label}")
+        for label, pat in SECURITY_PATTERNS:
+            if pat.search(line):
+                security_warnings.append(f"{current_file}: {label}")
 
-    return secrets_found, debug_found
+    return secrets_found, debug_found, security_warnings
 
 
 def marker_path(repo_root: Path) -> Path:
@@ -122,6 +143,11 @@ def main() -> int:
         action="store_true",
         help="Exit with code 1 if any secret, debug leftover, or stale file is found.",
     )
+    parser.add_argument(
+        "--security-strict",
+        action="store_true",
+        help="Also exit with code 1 on security review warnings.",
+    )
     args = parser.parse_args()
 
     cwd = Path(args.path).resolve()
@@ -154,7 +180,7 @@ def main() -> int:
         print("\n=== STAGED DIFF STAT ===")
         print(diff_cached_stat.stdout.strip())
 
-    secrets, debugs = scan_added_lines(full_diff)
+    secrets, debugs, security_warnings = scan_added_lines(full_diff)
     issues = secrets + debugs
 
     if args.check_fresh:
@@ -162,11 +188,19 @@ def main() -> int:
         if not fresh:
             issues.extend(stale_msgs)
 
+    if security_warnings:
+        print("\n=== SECURITY REVIEW WARNINGS ===")
+        for item in security_warnings:
+            print(f"- {item}")
+
     if issues:
         print("\n=== GATE FINDINGS ===")
         for item in issues:
             print(f"- {item}")
         return 1 if args.strict else 0
+
+    if security_warnings and args.security_strict:
+        return 1
 
     print("\ncodecraft gate: clean (no secret/debug findings).")
     return 0

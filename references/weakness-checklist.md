@@ -38,14 +38,18 @@ Run before writing any code.
 
 ### Security surface
 - [ ] Untrusted input sources are identified (user input, external APIs,
-      file uploads) [#39, #40]
-- [ ] Authn/authz requirements are explicit -- who may access what
-      [#33, #34]
-- [ ] No secrets will be hardcoded; environment/config will be used
+      webhooks, file uploads) [#39, #40]
+- [ ] Authn/authz requirements are explicit -- including object-level (IDOR),
+      function-level, and tenant isolation [#33, #34]
+- [ ] No secrets will be hardcoded; secret manager/env will be used, and
+      passwords will use Argon2id/bcrypt/scrypt (never MD5/SHA-1/SHA-256)
       [#35, #41]
 - [ ] Database access will use parameterized queries -- never string
-      concatenation [#31]
-- [ ] Output rendered to browsers will be encoded -- XSS check [#32]
+      concatenation or untrusted NoSQL operators [#31]
+- [ ] Browser output will be encoded with safe templating/CSP -- XSS check [#32]
+- [ ] SSRF, path traversal, mass assignment, unsafe deserialization, and
+      concurrent race conditions on state/payments are accounted for
+      (see `references/security-checklist.md`)
 
 ---
 
@@ -99,10 +103,15 @@ Run before reporting any task as done.
       problem -- overfitting check [#64]
 
 ### Security
-- [ ] Input validation covers the data actually received [#39]
-- [ ] No sensitive information leaks through errors, logs, or responses
-      [#41]
-- [ ] Defaults are secure, not convenient [#42]
+- [ ] Input and output schemas are validated; no sensitive data leaks
+      through errors, stack traces, logs, or responses [#39, #41]
+- [ ] Authn/authz (including object/tenant checks), CSRF, cookie flags
+      (`HttpOnly`/`Secure`/`SameSite`), and JWT validation (`alg`/`iss`/`aud`/`exp`)
+      are enforced where applicable [#33, #34]
+- [ ] Sensitive/financial mutations use rate limiting, idempotency, and
+      atomic transactions [#42]
+- [ ] Defaults are secure, not convenient (TLS verified, CORS allowlisted)
+      [#42]
 - [ ] Dependencies are known, maintained, and free of obvious
       vulnerabilities [#38]
 - [ ] Never claimed "security guaranteed" because basic checks passed

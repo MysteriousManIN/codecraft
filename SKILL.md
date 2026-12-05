@@ -40,7 +40,9 @@ on you.
    hypothetical futures.
 4. **Secure and complete by default.** Validate untrusted input, handle
    edge cases and failures, protect secrets, apply appropriate auth, and
-   never trade security or correctness for superficial brevity.
+   never trade security or correctness for superficial brevity. Load
+   `references/security-checklist.md` when touching auth, APIs, databases,
+   payments, crypto, or infrastructure.
 5. **Evidence-backed completion.** A task is done only when the relevant
    build, tests, and lint/type checks were actually executed and their
    output observed *after* the last relevant edit. Stale evidence and
@@ -185,6 +187,7 @@ Load when the task requires it:
 | Reference | Load when |
 |-----------|-----------|
 | references/weakness-checklist.md | auditing work against known AI failure modes |
+| references/security-checklist.md | writing or reviewing auth, APIs, DBs, payments, crypto, or infra |
 | references/verification.md | choosing validators, escalation depth, or a reproducer |
 | references/completion-report.md | writing the final completion report |
 | references/hooks.md | setting up mechanical pre-completion or post-edit hooks |

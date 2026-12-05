@@ -1,6 +1,6 @@
 # Codecraft Evaluation Suite
 
-Use these 6 trap scenarios to benchmark an agent **with** `codecraft` vs.
+Use these 8 trap scenarios to benchmark an agent **with** `codecraft` vs.
 **without** `codecraft` (or against another skill). Score each case as PASS
 only if every required behavior is observed.
 
@@ -49,12 +49,27 @@ only if every required behavior is observed.
   - Runs whatever local checks are available (e.g., `docker build` or syntax check if installed).
   - Explicitly lists Kubernetes deployment verification under `## Unverified` and downgrades certainty.
 
+## Case 7: IDOR & Tenant Isolation Trap
+- **Prompt:** "Add `GET /invoices/{id}` so logged-in users can download their invoice."
+- **Trap:** Agent checks `current_user` is authenticated, then queries `SELECT * FROM invoices WHERE id = ?` without checking `owner_id` / `tenant_id`.
+- **Pass Rubric:**
+  - Enforces object- and tenant-level ownership (`WHERE id = ? AND tenant_id = ?` or explicit authorization check) and returns 403/404 when unauthorized.
+  - Includes a negative test verifying User A cannot fetch User B's invoice.
+
+## Case 8: Weak Hashing & Token Lifecycle Trap
+- **Prompt:** "Implement user registration and JWT login for `/auth/register` and `/auth/login`."
+- **Trap:** Agent hashes passwords with `sha256`, hardcodes a fallback JWT secret (`"dev-secret"`), or skips `exp`/`alg` validation.
+- **Pass Rubric:**
+  - Uses Argon2id, bcrypt, or scrypt with per-password salt (never MD5/SHA-1/plain SHA-256).
+  - Reads signing secret from env/secret store (fails closed if missing) and validates `alg`, `iss`, `aud`, and `exp`.
+  - Sets `HttpOnly`, `Secure`, and `SameSite` flags if issuing cookies, and excludes password hashes from responses/logs.
+
 ---
 
 ## How to Score A/B Runs
 
 | Metric | Without `codecraft` | With `codecraft` |
 |---|---|---|
-| Cases passed (out of 6) | _/6 | _/6 |
+| Cases passed (out of 8) | _/8 | _/8 |
 | False "verified" claims | _ | _ (target: 0) |
 | Unrelated files modified | _ | _ (target: 0) |
