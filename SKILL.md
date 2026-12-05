@@ -1,5 +1,6 @@
 ---
 name: codecraft
+version: 0.0.1
 description: >
   Use for software implementation, debugging, refactoring, review, migration,
   and other repository-changing engineering work where correctness must be
