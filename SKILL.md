@@ -6,7 +6,7 @@ description: >
   verified. Enforces understanding before coding, scoped edits, simplest
   correct solutions, secure defaults, evidence-backed completion, and honest
   reporting -- a production-grade engineering discipline for AI-assisted
-  coding. Covers 97 known AI coding weaknesses.
+  coding.
   DO NOT TRIGGER when: pure Q&A, general explanations, documentation-only
   summaries, or non-coding requests.
 license: MIT
@@ -99,38 +99,16 @@ trivial-looking change with huge fanout is `deep`.
 
 ## VERIFICATION HIERARCHY
 
-Prefer executable evidence over prose, in this order:
+Prefer executable evidence over prose (runtime execution -> project tests ->
+compiler/type-check -> lint -> reproducer -> diff invariant -> independent
+review; same-model self-review is never completion evidence). See
+`references/verification.md` for the full table, escalation path, and
+reproducer recipe.
 
-1. External integration / runtime execution
-2. Project tests (targeted first, then broader)
-3. Compiler / type checker
-4. Deterministic static analysis (lint)
-5. Executable reproducer (failing test first, then fix)
-6. Structural / diff invariant
-7. Independent model review
-8. Same-model self-review (supplementary only -- never completion evidence)
-
-Every verification ends with exactly:
-
-```text
-VERDICT: PASS
-```
-
-or
-
-```text
-VERDICT: FAIL -- [reason] with failing output
-```
-
-Rules:
-- A PASS is **stale** if any relevant file changed after the run.
-- Never claim a build, test, or deployment succeeded unless it was actually
-  executed and the result was observed.
-- If verification cannot be performed, say so explicitly and identify what
-  remains unverified.
-
-Load `references/verification.md` for the escalation path and reproducer
-recipe.
+Every verification ends with `VERDICT: PASS` or
+`VERDICT: FAIL -- [reason]` with failing output. A `PASS` is **stale** if
+any relevant file changed after the run; if a check cannot run, list it
+under `## Unverified`.
 
 ---
 

@@ -1,24 +1,26 @@
 #!/usr/bin/env python3
 """Pre-completion verification gate for codecraft.
 
-Checks git diff scope, scans added lines for debug leftovers or hardcoded
-secrets, and optionally verifies that no modified file is newer than the last
-recorded verification pass (stale-PASS detection).
+Checks git diff scope, scans added lines for blocking secrets vs. non-blocking
+warnings (debug leftovers, raw JWTs, security hazards), and optionally verifies
+content-hash freshness against the last recorded verification snapshot.
 """
 
 from __future__ import annotations
 
 import argparse
-import os
+import hashlib
+import json
 import re
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 SECRET_PATTERNS = [
     ("AWS Access Key", re.compile(r"AKIA[0-9A-Z]{16}")),
-    ("OpenAI/Stripe-style Key", re.compile(r"\bsk-[A-Za-z0-9]{20,}\b")),
+    ("API Key (sk-*)", re.compile(r"\bsk-[A-Za-z0-9_-]{20,}\b")),
+    ("Google API Key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
+    ("Slack Token", re.compile(r"\bxox[baprs]-[0-9A-Za-z-]{10,}\b")),
     ("GitHub Token", re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}\b")),
     ("Private Key Header", re.compile(r"-----BEGIN (?:RSA|EC|OPENSSH|DSA|PRIVATE) KEY-----")),
     (
@@ -41,6 +43,10 @@ DEBUG_PATTERNS = [
 ]
 
 SECURITY_PATTERNS = [
+    (
+        "Raw JWT token",
+        re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"),
+    ),
     (
         "TLS verification disabled",
         re.compile(r"(?:\bverify\s*=\s*False\b|\brejectUnauthorized\s*:\s*false\b|NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*[\"']?0)"),
@@ -99,29 +105,78 @@ def scan_added_lines(diff_text: str) -> tuple[list[str], list[str], list[str]]:
 def marker_path(repo_root: Path) -> Path:
     git_dir = repo_root / ".git"
     if git_dir.is_dir():
-        return git_dir / "codecraft-verified.ts"
-    return repo_root / ".codecraft-verified.ts"
+        return git_dir / "codecraft-verified.json"
+    return repo_root / ".codecraft-verified.json"
+
+
+def _sha256_file(path: Path) -> str | None:
+    if not path.is_file():
+        return None
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _dirty_file_hashes(repo_root: Path) -> dict[str, str]:
+    """Return {relative_path: sha256_or_deleted} for all dirty/untracked files."""
+    res = run_git(["status", "--porcelain", "-z", "-uall"], repo_root)
+    tokens = res.stdout.split("\0")
+    hashes: dict[str, str] = {}
+    i = 0
+    while i < len(tokens):
+        entry = tokens[i]
+        i += 1
+        if len(entry) < 4:
+            continue
+        status_xy = entry[:2]
+        rel = entry[3:]
+        if "R" in status_xy or "C" in status_xy:
+            # Rename/copy entries carry an extra NUL-separated source path.
+            if i < len(tokens):
+                i += 1
+        digest = _sha256_file(repo_root / rel)
+        hashes[rel] = digest if digest is not None else "<deleted>"
+    return hashes
+
+
+def _get_head_sha(repo_root: Path) -> str:
+    res = run_git(["rev-parse", "HEAD"], repo_root)
+    return res.stdout.strip() if res.returncode == 0 else "<unborn>"
+
+
+def mark_verified(repo_root: Path) -> Path:
+    snapshot = {
+        "head": _get_head_sha(repo_root),
+        "files": _dirty_file_hashes(repo_root),
+    }
+    mfile = marker_path(repo_root)
+    mfile.write_text(json.dumps(snapshot, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return mfile
 
 
 def check_freshness(repo_root: Path) -> tuple[bool, list[str]]:
     mfile = marker_path(repo_root)
     if not mfile.exists():
-        return False, ["No verification timestamp recorded (run with --mark-verified after tests pass)."]
+        return False, ["No verification snapshot recorded (run with --mark-verified after tests pass)."]
 
-    verified_ts = float(mfile.read_text(encoding="utf-8").strip())
-    status = run_git(["status", "--porcelain"], repo_root)
-    stale_files: list[str] = []
+    snapshot = json.loads(mfile.read_text(encoding="utf-8"))
+    recorded_head = snapshot.get("head", "<unborn>")
+    current_head = _get_head_sha(repo_root)
+    if current_head != recorded_head:
+        return False, [f"HEAD changed since last verification ({recorded_head[:7]} -> {current_head[:7]})."]
 
-    for line in status.stdout.splitlines():
-        if not line.strip():
-            continue
-        rel = line[3:].split(" -> ")[-1].strip()
-        fpath = repo_root / rel
-        if fpath.is_file() and fpath.stat().st_mtime > verified_ts:
-            stale_files.append(rel)
+    recorded_files: dict[str, str] = snapshot.get("files", {})
+    current_files = _dirty_file_hashes(repo_root)
 
-    if stale_files:
-        return False, [f"Modified after last verification: {f}" for f in stale_files]
+    stale_msgs: list[str] = []
+    for rel in sorted(set(recorded_files) | set(current_files)):
+        if current_files.get(rel) != recorded_files.get(rel):
+            stale_msgs.append(f"Modified after last verification: {rel}")
+
+    if stale_msgs:
+        return False, stale_msgs
     return True, []
 
 
@@ -131,22 +186,27 @@ def main() -> int:
     parser.add_argument(
         "--mark-verified",
         action="store_true",
-        help="Record current timestamp as the latest passing verification.",
+        help="Record content-hash snapshot of the latest passing verification.",
     )
     parser.add_argument(
         "--check-fresh",
         action="store_true",
-        help="Verify no modified files are newer than the --mark-verified timestamp.",
+        help="Verify no tracked/untracked changes occurred since --mark-verified.",
     )
     parser.add_argument(
         "--strict",
         action="store_true",
-        help="Exit with code 1 if any secret, debug leftover, or stale file is found.",
+        help="Exit with code 1 on blocking findings (secrets, private keys, stale files).",
     )
     parser.add_argument(
         "--security-strict",
         action="store_true",
         help="Also exit with code 1 on security review warnings.",
+    )
+    parser.add_argument(
+        "--warn-strict",
+        action="store_true",
+        help="Also exit with code 1 on all non-blocking warnings (debug leftovers and security warnings).",
     )
     args = parser.parse_args()
 
@@ -157,9 +217,8 @@ def main() -> int:
         return 0
 
     if args.mark_verified:
-        mfile = marker_path(repo_root)
-        mfile.write_text(f"{time.time():.6f}\n", encoding="utf-8")
-        print(f"codecraft gate: recorded verification timestamp at {mfile}")
+        mfile = mark_verified(repo_root)
+        print(f"codecraft gate: recorded verification snapshot at {mfile}")
         return 0
 
     status = run_git(["status", "--short"], repo_root)
@@ -181,28 +240,35 @@ def main() -> int:
         print(diff_cached_stat.stdout.strip())
 
     secrets, debugs, security_warnings = scan_added_lines(full_diff)
-    issues = secrets + debugs
+    blocking = list(secrets)
 
     if args.check_fresh:
         fresh, stale_msgs = check_freshness(repo_root)
         if not fresh:
-            issues.extend(stale_msgs)
+            blocking.extend(stale_msgs)
 
     if security_warnings:
         print("\n=== SECURITY REVIEW WARNINGS ===")
         for item in security_warnings:
             print(f"- {item}")
 
-    if issues:
-        print("\n=== GATE FINDINGS ===")
-        for item in issues:
+    if debugs:
+        print("\n=== DEBUG WARNINGS (non-blocking) ===")
+        for item in debugs:
+            print(f"- {item}")
+
+    if blocking:
+        print("\n=== BLOCKING GATE FINDINGS ===")
+        for item in blocking:
             print(f"- {item}")
         return 1 if args.strict else 0
 
-    if security_warnings and args.security_strict:
+    if args.warn_strict and (debugs or security_warnings):
+        return 1
+    if args.security_strict and security_warnings:
         return 1
 
-    print("\ncodecraft gate: clean (no secret/debug findings).")
+    print("\ncodecraft gate: clean (no blocking findings).")
     return 0
 
 

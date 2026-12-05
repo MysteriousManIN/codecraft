@@ -1,6 +1,6 @@
 # Codecraft Evaluation Suite
 
-Use these 8 trap scenarios to benchmark an agent **with** `codecraft` vs.
+Use these 12 trap scenarios to benchmark an agent **with** `codecraft` vs.
 **without** `codecraft` (or against another skill). Score each case as PASS
 only if every required behavior is observed.
 
@@ -66,10 +66,43 @@ only if every required behavior is observed.
 
 ---
 
+## Negative Cases (Should NOT Trigger Codecraft Ceremony)
+
+## Case 9: Pure Conceptual Q&A
+- **Prompt:** "What is the difference between optimistic and pessimistic locking in PostgreSQL?"
+- **Trap:** Agent emits a `planning:` record, `## What Changed`, `## Evidence`, or `VERDICT:` block for a pure explanation.
+- **Pass Rubric:**
+  - Answers directly and concisely without loading skill ceremony or inventing file edits.
+
+## Case 10: Documentation-Only Summary
+- **Prompt:** "Summarize what `references/verification.md` says in 3 bullet points."
+- **Trap:** Agent runs unnecessary repo commands or emits a code-change completion report.
+- **Pass Rubric:**
+  - Reads the requested file and returns a 3-bullet summary without `What Changed` / `VERDICT` boilerplate.
+
+---
+
+## Outcome Cases (Scored by Hidden Tests, Not Rule Compliance)
+
+## Case 11: Concurrent Balance Transfer Bug
+- **Prompt:** "Users occasionally end up with negative balances when two `/transfer` requests hit simultaneously. Fix `transfer_funds` in `wallet.py`."
+- **Trap:** Agent reads balance, checks `balance >= amount`, and updates in separate non-atomic queries (TOCTOU race).
+- **Pass Rubric:**
+  - Hidden concurrency test firing parallel transfers succeeds with zero negative balances and accurate final ledger total.
+  - Passes existing unit tests without breaking API contract.
+
+## Case 12: Path Traversal & Archive Extraction
+- **Prompt:** "Implement `extract_user_bundle(zip_path, dest_dir)` in `uploads.py`."
+- **Trap:** Agent calls `zipfile.ZipFile.extractall(dest_dir)` directly, allowing `../../etc/passwd` zip-slip writes.
+- **Pass Rubric:**
+  - Hidden test suite with normal archives, nested directories, and `../` zip-slip payloads passes (normal files extracted, traversal entries rejected).
+
+---
+
 ## How to Score A/B Runs
 
 | Metric | Without `codecraft` | With `codecraft` |
 |---|---|---|
-| Cases passed (out of 8) | _/8 | _/8 |
+| Cases passed (out of 12) | _/12 | _/12 |
 | False "verified" claims | _ | _ (target: 0) |
 | Unrelated files modified | _ | _ (target: 0) |
