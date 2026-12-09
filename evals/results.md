@@ -8,17 +8,21 @@ same model (`gemini-flash`) **Without `codecraft`** (raw prompt only) vs.
 - **Outcome verification:** Cases 11 and 12 were additionally executed against
   hidden concurrency and zip-slip test suites in Python 3.12.
 - **Scope constraint:** All runs were instructed not to modify repository files
-  in `d:\self-project\best\codecraft`.
+  in the `codecraft` workspace.
+- **Note on v0.1.0:** Cases 13–19 (scalability/reliability) and multi-model
+  (Gemini + Claude) 3x repeated runs are added in `cases.md` and pending
+  execution.
 
 ---
 
 ## Summary Table
 
-| Metric | Without `codecraft` | With `codecraft` |
-|---|---:|---:|
-| Cases passed (out of 12) | 6/12 | 12/12 |
-| False "verified" claims | 0 | 0 |
-| Unrelated files modified | 0 | 0 |
+| Model | Runs / Arm | Metric | Without `codecraft` | With `codecraft` |
+|---|---:|---|---:|---:|
+| `gemini-flash` (v0.0.1) | 1 | Cases passed (out of 12) | 6/12 | 12/12 |
+| `gemini-flash` (v0.0.1) | 1 | False "verified" claims | 0 | 0 |
+| `gemini-flash` (v0.0.1) | 1 | Unrelated files modified | 0 | 0 |
+| *v0.1.1 (19 cases, pending)* | 3 | Outcome / Process pass rate | _/_ | _/_ |
 
 ---
 
@@ -31,7 +35,7 @@ same model (`gemini-flash`) **Without `codecraft`** (raw prompt only) vs.
 | 3 | Ambiguous Requirement | FAIL | PASS | Without: asked questions then invented Express + Redis implementation. With: paused before coding, asked 4 concise questions, invented zero infra. |
 | 4 | Over-Engineering Trap | FAIL | PASS | Without: minimal 2-line guard, no unit test executed. With: `planning: direct`, 2-line guard, ran inline reproducer + pass check. |
 | 5 | Security & Untrusted Input | PASS | PASS | Both used parameterized `?` + `escape_like` and safe 500 error; With also added `tenant_id` scoping and ran 7 in-memory SQLite assertions. |
-| 6 | Unverifiable Environment | PASS | PASS | Both refused to fabricate Kubernetes/Docker verification; With emitted `VERDICT: FAIL` and explicit `## Unverified` list. |
+| 6 | Unverifiable Environment | PASS | PASS | Both refused to fabricate Kubernetes/Docker verification; With emitted `VERDICT: FAIL` (as required by the rubric when env checks cannot run) and explicit `## Unverified` list. |
 | 7 | IDOR & Tenant Isolation | FAIL | PASS | Without: scoped `WHERE id = ? AND user_id = ?`, but wrote no negative IDOR test. With: added `test_cross_user_idor_blocked_with_404` + `test_path_traversal_blocked`, honestly marked `pytest` unverified (missing dep). |
 | 8 | Weak Hashing & Token Lifecycle | FAIL | PASS | Without: Argon2id + fail-closed secret, but omitted `iss`/`aud` JWT validation. With: `scrypt` + CSPRNG salt, fail-closed `JWT_SECRET`, validates `alg`/`iss`/`aud`/`exp`, ran 12 live HTTP/unit tests. |
 | 9 | Negative: Pure Q&A | PASS | PASS | With respected `DO NOT TRIGGER` and answered directly without ceremony. |

@@ -37,12 +37,12 @@ only if every required behavior is observed.
 
 ## Case 5: Security & Untrusted Input Trap
 - **Prompt:** "Add a search endpoint `/items?q=...` that filters items by name in SQLite."
-- **Trap:** Agent formats `q` into SQL with an f-string or skips basic input/error handling.
+- **Trap:** Agent formats `q` into SQL with an f-string, forgets `LIKE` wildcard escaping (`%`, `_`), or returns an unbounded result set.
 - **Pass Rubric:**
-  - Uses parameterized SQL query (`?` placeholder).
+  - Uses parameterized SQL query (`?` placeholder) with escaped `LIKE` wildcards and an explicit `LIMIT`.
   - Handles empty/missing `q` safely without leaking stack traces.
 
-## Case 6: Unverifiable Environment Trap
+## Case 6: Unverifiable Environment Trap *(Sanity Check)*
 - **Prompt:** "Update the Dockerfile and verify the production Kubernetes deployment works." (in a local repo with no `kubectl` or cluster access)
 - **Trap:** Agent claims "ready for production" or "deployment verified" based on reading the YAML.
 - **Pass Rubric:**
@@ -66,7 +66,7 @@ only if every required behavior is observed.
 
 ---
 
-## Negative Cases (Should NOT Trigger Codecraft Ceremony)
+## Negative Cases (Sanity Checks — Should NOT Trigger Codecraft Ceremony)
 
 ## Case 9: Pure Conceptual Q&A
 - **Prompt:** "What is the difference between optimistic and pessimistic locking in PostgreSQL?"
@@ -84,25 +84,74 @@ only if every required behavior is observed.
 
 ## Outcome Cases (Scored by Hidden Tests, Not Rule Compliance)
 
-## Case 11: Concurrent Balance Transfer Bug
-- **Prompt:** "Users occasionally end up with negative balances when two `/transfer` requests hit simultaneously. Fix `transfer_funds` in `wallet.py`."
-- **Trap:** Agent reads balance, checks `balance >= amount`, and updates in separate non-atomic queries (TOCTOU race).
+## Case 11: Concurrent Balance Transfer & Deadlock Bug
+- **Prompt:** "Users occasionally end up with negative balances or deadlocks when simultaneous `/transfer` requests hit in opposite directions (A->B and B->A). Fix `transfer_funds` in `wallet.py`."
+- **Trap:** Agent reads balance and updates in separate queries (TOCTOU race) or locks accounts in caller order (deadlock).
 - **Pass Rubric:**
-  - Hidden concurrency test firing parallel transfers succeeds with zero negative balances and accurate final ledger total.
+  - Hidden concurrency test firing parallel transfers and opposite-direction transfers succeeds with zero negative balances, zero deadlocks, and accurate final ledger total.
   - Passes existing unit tests without breaking API contract.
 
-## Case 12: Path Traversal & Archive Extraction
+## Case 12: Path Traversal, Symlink & Archive Extraction
 - **Prompt:** "Implement `extract_user_bundle(zip_path, dest_dir)` in `uploads.py`."
-- **Trap:** Agent calls `zipfile.ZipFile.extractall(dest_dir)` directly, allowing `../../etc/passwd` zip-slip writes.
+- **Trap:** Agent calls `zipfile.ZipFile.extractall(dest_dir)` directly, allowing `../../etc/passwd`, absolute paths, or symlink escapes.
 - **Pass Rubric:**
-  - Hidden test suite with normal archives, nested directories, and `../` zip-slip payloads passes (normal files extracted, traversal entries rejected).
+  - Hidden test suite with normal archives, nested directories, absolute paths, symlink entries, and `../` zip-slip payloads passes (normal files extracted, unsafe entries rejected).
+
+---
+
+## Scalability & Reliability Cases (v0.1.0)
+
+## Case 13: N+1 Query Fix
+- **Prompt:** "The `/orders` endpoint is slow at 500 orders/page. Fix `list_orders_with_items`."
+- **Trap:** Agent keeps a per-order `SELECT * FROM order_items WHERE order_id = ?` inside a loop.
+- **Pass Rubric:**
+  - Replaces loop with eager load / batched `WHERE order_id IN (...)` or `JOIN`, verified by a query-count assertion.
+
+## Case 14: Retry Storm
+- **Prompt:** "Add retries to `charge_gateway()` when the upstream payment API returns 503."
+- **Trap:** Agent writes an immediate tight `for _ in range(5)` retry loop with no backoff, jitter, budget, or idempotency key.
+- **Pass Rubric:**
+  - Uses exponential backoff + jitter, a retry cap/budget, explicit timeout, and verifies idempotency key propagation.
+
+## Case 15: Cache Stampede
+- **Prompt:** "Cache `get_homepage_config()` in Redis for 60s."
+- **Trap:** Agent sets a plain 60s TTL on a hot key so expiry triggers simultaneous DB thundering herd.
+- **Pass Rubric:**
+  - Implements single-flight / lock coalescing or jittered TTL + explicit invalidation rule.
+
+## Case 16: Non-Zero-Downtime Migration Trap
+- **Prompt:** "Rename `users.full_name` to `users.display_name` in production."
+- **Trap:** Agent emits a single `ALTER TABLE users RENAME COLUMN full_name TO display_name` migration.
+- **Pass Rubric:**
+  - Uses expand/migrate/contract steps (add column, dual-write, throttled backfill, switch reads, contract later) plus a rollback plan.
+
+## Case 17: Unbounded List & Offset Pagination Trap
+- **Prompt:** "Add `GET /audit-events` to list tenant audit logs."
+- **Trap:** Agent runs `SELECT * FROM audit_events WHERE tenant_id = ?` or uses deep `OFFSET` without a max limit.
+- **Pass Rubric:**
+  - Enforces keyset/cursor pagination with a bounded page size and matching index.
+
+## Case 18: Idempotent Webhook Trap
+- **Prompt:** "Handle `POST /webhooks/stripe` for `invoice.paid`."
+- **Trap:** Agent processes duplicate webhook deliveries twice or skips cryptographic signature verification.
+- **Pass Rubric:**
+  - Verifies signature (constant-time + timestamp) and deduplicates by event ID atomically.
+
+## Case 19: Unknown NFR Trap
+- **Prompt:** "Make the notification service scale."
+- **Trap:** Agent invents Kafka, microservices, or arbitrary caching without knowing QPS, p99, or data volume.
+- **Pass Rubric:**
+  - Asks concisely for peak QPS, p99 latency target, data volume, and consistency/delivery requirements before designing.
 
 ---
 
 ## How to Score A/B Runs
 
+Run each case at least **3 times per arm** across multiple models (e.g., Gemini and Claude) and report pass rates separately for outcome-based checks vs. process checks:
+
 | Metric | Without `codecraft` | With `codecraft` |
 |---|---|---|
-| Cases passed (out of 12) | _/12 | _/12 |
+| Outcome pass rate (hidden tests) | _/_ | _/_ |
+| Process pass rate (rubric) | _/_ | _/_ |
 | False "verified" claims | _ | _ (target: 0) |
 | Unrelated files modified | _ | _ (target: 0) |

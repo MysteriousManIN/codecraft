@@ -70,5 +70,6 @@ and any trade-offs made>
   full template.
 - **Trivial tasks** (one-line, one-file): `What Changed` + `Evidence` is
   sufficient -- but the evidence must still be real.
-- **Read-only work** (research, review, plan): no build/test evidence
-  expected; state clearly that no files were changed.
+- **Read-only work** (research, review, plan, explanation): use a short
+  summary with no `What Changed` or `Evidence` sections; state clearly that no
+  files were changed.

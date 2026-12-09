@@ -10,8 +10,9 @@ Use this to audit work before declaring it complete.
 Run before writing any code.
 
 ### Requirements and understanding
-- [ ] The actual business problem and expected output are understood, not
-      just the literal instruction
+- [ ] The actual business problem, expected output, and stated NFRs
+      (QPS, p99, data volume, consistency) are understood, not just the literal
+      instruction
 - [ ] Missing information that materially affects implementation was asked
       about -- not silently assumed
 - [ ] Unnecessary requirements were challenged; a simpler alternative was

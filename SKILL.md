@@ -1,16 +1,14 @@
 ---
 name: codecraft
-version: 0.0.1
+version: 0.1.1
 description: >
-  Use for software implementation, debugging, refactoring, review, migration,
-  and other repository-changing engineering work where correctness must be
-  verified. Enforces understanding before coding, scoped edits, simplest
-  correct solutions, secure defaults, evidence-backed completion, and honest
-  reporting -- a production-grade engineering discipline for AI-assisted
-  coding.
-  DO NOT TRIGGER when: pure Q&A, general explanations, documentation-only
-  summaries, or non-coding requests.
-license: MIT
+  Use when implementing, fixing bugs, refactoring, migrating, optimizing
+  performance/scale, or reviewing a code change or PR in a repository where
+  correctness must be verified. Enforces understanding before coding, scoped
+  edits, simplest correct solutions, secure defaults, NFR-aware design,
+  evidence-backed completion, and honest reporting.
+  DO NOT TRIGGER when: conceptual Q&A, documentation-only summaries, or
+  non-code tasks.
 ---
 
 # CODECRAFT -- Production-Grade Engineering Discipline
@@ -24,21 +22,18 @@ check.
 
 ## THE 6 INVARIANTS
 
-These hold across models and hosts. Machine-checkable rules aside, they are
-on you.
-
 1. **Understand and question before coding.** Know the actual business
-   problem, expected behavior, and constraints. Ask why a feature is needed.
-   Ask concise clarification questions only when missing information
-   materially affects implementation -- never invent critical requirements,
-   never ask what the code or conversation already answers.
+   problem, expected behavior, constraints, and stated NFRs (QPS, p99, data
+   volume, consistency). Ask concise clarification questions only when missing
+   information materially affects implementation -- never invent critical
+   requirements, never ask what the code or conversation already answers.
 2. **Read before edit; stay in scope.** Read the target file, its tests, and
    its callers before changing them. Never act on assumed file state. Touch
    only what the task requires; no unrelated changes, no scope creep.
 3. **Choose the simplest correct solution.** Avoid over-engineering,
    premature abstraction, and unnecessary dependencies or patterns. Reuse
-   existing project infrastructure. Optimize for actual requirements, not
-   hypothetical futures.
+   existing project infrastructure. Stated scale or reliability targets are
+   requirements, not hypotheticals; design to them. Do not design beyond them.
 4. **Secure and complete by default.** Validate untrusted input, handle
    edge cases and failures, protect secrets, apply appropriate auth, and
    never trade security or correctness for superficial brevity. Load
@@ -48,11 +43,20 @@ on you.
    build, tests, and lint/type checks were actually executed and their
    output observed *after* the last relevant edit. Stale evidence and
    self-review do not count.
-6. **No exact retries; circuit breaker; mark uncertainty.** Never retry a
-   failed approach unchanged -- after 2 failed attempts on the same
+6. **No repeated identical fix attempts; circuit breaker; mark uncertainty.**
+   Never retry a failed fix unchanged -- after 2 failed attempts on the same
    hypothesis, stop editing, re-read logs/assumptions, or ask the user.
    Explicitly state what could not be verified instead of fabricating
    certainty.
+
+### Enforcement Map
+
+| Invariant | Enforced by |
+|---|---|
+| 2 (scope) | `scripts/verify_gate.py --allowed-paths` |
+| 4 (secrets and hazards) | `scripts/verify_gate.py` pattern & gitleaks scan |
+| 5 (freshness) | `scripts/verify_gate.py --mark-verified` / `--check-fresh` |
+| 1, 3, 6 | Engineering judgment & review |
 
 ---
 
@@ -65,11 +69,12 @@ response; no hidden chain-of-thought):
 planning: compact
 reason: [multiple-files, shared-module]
 verification_depth: affected
+nfr: [qps=..., p99=..., data=..., consistency=...]  # required for deep
 ```
 
 - `direct` -- trivial, localized change. No ceremony needed.
 - `compact` -- dependent changes, moderate uncertainty.
-- `deep` -- architecture, security, migration, or broad blast radius.
+- `deep` -- architecture, security, migration, high-load, or broad blast radius (include capacity/cost estimate).
 - `replan` -- evidence invalidated assumptions, scope grew, or repeated
   failure forces a new approach.
 
@@ -81,30 +86,37 @@ trivial-looking change with huge fanout is `deep`.
 ## THE 7-STEP WORKFLOW
 
 1. **Understand** -- Identify the problem, user expectations, existing
-   system behavior, and constraints.
+   system behavior, constraints, and NFRs.
 2. **Question** -- Ask why the feature is needed, why an approach is
    proposed, and whether a simpler solution exists.
 3. **Plan** -- Determine the smallest complete implementation; identify
-   risks and edge cases.
+   risks, edge cases, and rollout/migration safety.
 4. **Implement** -- Make focused, consistent, maintainable changes without
    unrelated modifications. For bug fixes, follow the Reproducer recipe in
    `references/verification.md` (failing test first, then minimal fix).
-5. **Optimize** -- Address measurable bottlenecks only; never sacrifice
-   correctness or maintainability for speed.
+5. **Optimize** -- Optimize against measured bottlenecks or stated NFRs;
+   never sacrifice correctness or maintainability.
 6. **Verify** -- Build, test, lint, type-check, inspect the diff, validate
-   requirements (see `references/verification.md`, or run `scripts/verify_gate.py`).
+   requirements (see `references/verification.md`, `references/toolchains.md`,
+   and `scripts/verify_gate.py`).
 7. **Report** -- Explain what changed, why, what was verified with evidence,
-   and what remains unresolved (see references/completion-report.md).
+   and what remains unresolved (see `references/completion-report.md`).
 
 ---
 
 ## VERIFICATION HIERARCHY
 
-Prefer executable evidence over prose (runtime execution -> project tests ->
-compiler/type-check -> lint -> reproducer -> diff invariant -> independent
-review; same-model self-review is never completion evidence). See
-`references/verification.md` for the full table, escalation path, and
-reproducer recipe.
+Prefer executable evidence over prose:
+1. External integration / runtime execution (and **1b. Load or benchmark evidence against stated NFRs** for performance/scale claims)
+2. Project tests
+3. Compiler / type-check
+4. Static analysis / lint
+5. Executable reproducer
+6. Diff invariant
+7. Independent review (same-model self-review is never completion evidence)
+
+See `references/verification.md` for the full table, escalation path (including
+`Perf` and monorepo/affected-target runs), and reproducer recipe.
 
 Every verification ends with `VERDICT: PASS` or
 `VERDICT: FAIL -- [reason]` with failing output. A `PASS` is **stale** if
@@ -119,7 +131,7 @@ under `## Unverified`.
 |---------|----------|--------------|
 | `eco` | direct-first | targeted only |
 | `balanced` (default) | adaptive | targeted + affected files |
-| `deep` | deep-first | full suite + independent check |
+| `deep` | deep-first | full suite / CI + independent check |
 
 `eco` never bypasses scope or evidence gates. `deep` never runs every
 command blindly -- depth follows blast radius and uncertainty.
@@ -128,21 +140,10 @@ command blindly -- depth follows blast radius and uncertainty.
 
 ## OUTPUT FORMAT
 
-Every non-trivial response ends with:
-
-```markdown
-## What Changed
-[files modified, lines changed, behavior delta]
-
-## Evidence
-[actual command output -- pass counts, lint results, build output]
-
-## Why
-[rationale for the key decision, including simpler alternatives rejected]
-
-## Unverified
-[checks that could not be performed, or "- none"]
-```
+Follow the completion report template in `references/completion-report.md`
+(`What Changed`, `Evidence`, `Why`, `Unverified`). Read-only work (review,
+plan, explanation) uses the short form in `references/completion-report.md`
+with no `What Changed` or `Evidence` sections.
 
 ---
 
@@ -161,19 +162,16 @@ Every non-trivial response ends with:
 
 ## DEEP REFERENCES
 
-Load when the task requires it:
+Load only what the task requires:
 
 | Reference | Load when |
-|-----------|-----------|
-| references/weakness-checklist.md | auditing work against known AI failure modes |
-| references/security-checklist.md | writing or reviewing auth, APIs, DBs, payments, crypto, or infra |
-| references/verification.md | choosing validators, escalation depth, or a reproducer |
-| references/completion-report.md | writing the final completion report |
-| references/hooks.md | setting up mechanical pre-completion or post-edit hooks |
-| scripts/verify_gate.py | running automated diff, secret, and staleness checks |
-
----
-
-Understand properly. Question intelligently. Plan efficiently. Execute
-precisely. Verify thoroughly. Deliver reliably. No unnecessary work, no
-careless assumptions, no false completion claims, no over-engineering.
+|---|---|
+| `references/weakness-checklist.md` | auditing work against known AI failure modes |
+| `references/security-checklist.md` | index & gates for auth, APIs, data, payments, infra (`references/security/*.md`) |
+| `references/scalability-reliability.md` | touching hot paths, queues, caches, DB schema/migrations, or external calls |
+| `references/verification.md` | choosing validators, escalation depth, monorepo runs, or a reproducer |
+| `references/toolchains.md` | mapping project marker files to build/test/lint/type commands |
+| `references/completion-report.md` | writing the final completion report or read-only summary |
+| `references/hooks.md` | setting up mechanical pre-completion, Stop, or CI hooks |
+| `scripts/verify_gate.py` | running automated diff, scope, secret, and staleness checks |
+| `scripts/detect_checks.py` | detecting build/test/lint/type commands for the current repo |

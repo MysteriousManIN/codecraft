@@ -22,6 +22,7 @@ Prefer executable evidence over prose, in this order:
 | Rank | Evidence | Example |
 |---|---|---|
 | 1 | External integration / runtime execution | Start the server, hit the endpoint, observe the response |
+| 1b | Load or benchmark evidence | Before/after p50/p95/p99 and QPS on the same data size |
 | 2 | Project tests | `npm test`, `pytest`, `go test ./...` |
 | 3 | Compiler / type checker | `tsc --noEmit`, `go build`, `javac` |
 | 4 | Deterministic static analysis | `eslint`, `ruff`, `vet` |
@@ -62,9 +63,31 @@ Scale verification to blast radius and effort profile:
 4. **Full CI** -- the project's complete pipeline (build, test, lint,
    type-check, any gates). *Required before claiming a migration or
    release-grade change is done.*
+5. **Perf** -- before/after benchmark or load test against stated NFRs.
+   *Required for hot-path, query, cache, or throughput/latency claims.*
 
 If an escalation level cannot be run, report which level was reached and
 what remains unverified.
+
+## Large repos & monorepos
+
+- Run affected-target tests locally (`nx affected -t test`,
+  `bazel test //...` scoped to changed targets, `pytest --picked` / targeted
+  module paths) rather than multi-hour full suites.
+- Leave full-repo regression suites to CI; if a full suite exceeds your local
+  time budget, report the exact scope executed and list the full suite under
+  `## Unverified`.
+
+## Operational procedures
+
+- **Flaky tests:** Re-run the failing test once to confirm non-determinism;
+  record it as flaky with both outputs and do **not** count it as a pass.
+- **Committed secret remediation:** Rotate/revoke the exposed credential
+  *first*, then remove it from code/history — never just delete the line.
+- **Dependency changes:** Pin versions, verify license compatibility, and run
+  the ecosystem audit (`npm audit`, `pip-audit`, `cargo audit`).
+- **Asking the user:** State the **goal**, the **constraint/gap**, and 2–3
+  concrete **options with a recommendation**.
 
 ## Reproducer recipe (for bugs)
 

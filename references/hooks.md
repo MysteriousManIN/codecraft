@@ -4,23 +4,28 @@ Markdown rules are soft guidance; hooks turn them into deterministic checks.
 Use these snippets to wire `scripts/verify_gate.py` into your workflow.
 
 > **Path note:** Replace `scripts/verify_gate.py` below with the actual path
-> where `codecraft` is installed or vendored in your repo (for example,
-> `~/.gemini/config/skills/codecraft/scripts/verify_gate.py` or
-> `codecraft/scripts/verify_gate.py`).
+> where `codecraft` is installed or vendored in your repo.
+
+## Exit Codes
+
+- `0`: clean (no blocking findings)
+- `1`: blocking findings (or strict warnings with `--security-strict` / `--warn-strict`)
+- `2`: gate could not run (not a git repo, `git` missing/timed out, invalid `--base`), or blocking finding in `--hook-mode`
 
 ## 1. Manual / Agent Pre-Completion Command
 
-Run before writing the final completion report:
+Run before writing the final completion report (strict blocking is the default;
+pass `--report-only` to print findings without failing):
 
 ```bash
-python scripts/verify_gate.py --strict
+python scripts/verify_gate.py
 ```
 
-- `--strict` blocks on secrets, private keys, and stale verification (debug
-  leftovers and security review hints are printed as non-blocking warnings).
-- Add `--security-strict` to fail on security review warnings (disabled TLS
-  verification, subprocess shell execution, raw JWTs, unsafe deserialization),
-  or `--warn-strict` to fail on all warnings including `console.log` / `pdb.set_trace`.
+- Blocks on secrets, sensitive files (`.env`, `*.pem`, `id_rsa`), and
+  `--allowed-paths` scope violations.
+- Add `--security-strict` to fail on security warnings (disabled TLS,
+  `shell=True`, raw JWTs, `innerHTML`, SQL interpolation, high-entropy strings),
+  or `--warn-strict` to also fail on debug leftovers.
 
 To use **content-hash stale-PASS detection**:
 
@@ -29,13 +34,13 @@ To use **content-hash stale-PASS detection**:
 pytest && python scripts/verify_gate.py --mark-verified
 
 # 2. Before reporting done, verify no file content changed after the test run:
-python scripts/verify_gate.py --check-fresh --strict
+python scripts/verify_gate.py --check-fresh
 ```
 
 ## 2. GitHub Actions CI Gate (Agent-Agnostic)
 
-Add to `.github/workflows/codecraft-gate.yml` to enforce the gate on pull
-requests regardless of which editor or agent authored the code:
+On CI, the working tree is clean after checkout, so pass `--base` to diff
+the PR against its target branch:
 
 ```yaml
 name: Codecraft Gate
@@ -52,13 +57,14 @@ jobs:
         with:
           python-version: "3.12"
       - name: Run codecraft verification gate
-        run: python scripts/verify_gate.py --strict --security-strict
+        run: python scripts/verify_gate.py --base origin/${{ github.base_ref }} --security-strict
 ```
 
 ## 3. Claude Code `Stop` Hook Example
 
-Add to `.claude/settings.json` to block completion if secrets or stale
-verification are detected:
+Add to `.claude/settings.json`. `--hook-mode` reads stdin JSON (`stop_hook_active`
+guard prevents infinite loops), prints findings to `stderr`, and exits `2` on
+blocks:
 
 ```json
 {
@@ -68,7 +74,7 @@ verification are detected:
         "hooks": [
           {
             "type": "command",
-            "command": "python scripts/verify_gate.py --strict"
+            "command": "python scripts/verify_gate.py --hook-mode --check-fresh"
           }
         ]
       }
@@ -83,5 +89,25 @@ Add to `.git/hooks/pre-commit`:
 
 ```sh
 #!/bin/sh
-python scripts/verify_gate.py --strict
+python scripts/verify_gate.py
 ```
+
+## 5. Configuration, Ignores, Baseline & Scope Switches
+
+- **`--mark-start` flow:** Run `python scripts/verify_gate.py --mark-start` at
+  task/session start (e.g., `SessionStart` hook). Pre-existing dirty files
+  unchanged since that snapshot are ignored by scope, secret, and freshness
+  checks. On a clean tree, `--hook-mode --check-fresh` passes automatically so
+  read-only turns are never blocked.
+- **`.codecraft-ignore`:** Repo-root file with one `fnmatch` glob per line
+  (`#` comments and blank lines ignored), e.g. `tests/fixtures/**`.
+- **Inline suppression:** Add `# codecraft:ignore` (or `// codecraft:ignore`)
+  on a line to skip scanning that line.
+- **Baseline (`.codecraft-baseline.json`):** Run
+  `python scripts/verify_gate.py --write-baseline` after reviewing existing
+  findings. The file stores `{"findings": [{"file", "label", "line_hash"}]}`
+  and should be committed for code review.
+- **`--allowed-paths`:** Space-separated `fnmatch` globs (e.g.
+  `--allowed-paths "src/**" "tests/**"`). Note that in Python `fnmatch`, `*`
+  crosses `/`, so `src/*` also matches `src/a/b.py`. Works in both local mode
+  and `--base` (CI) mode.
