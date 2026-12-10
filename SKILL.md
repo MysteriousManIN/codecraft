@@ -1,6 +1,6 @@
 ---
 name: codecraft
-version: 0.1.1
+version: 0.1.0
 description: >
   Use when implementing, fixing bugs, refactoring, migrating, optimizing
   performance/scale, or reviewing a code change or PR in a repository where

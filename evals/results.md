@@ -22,7 +22,7 @@ same model (`gemini-flash`) **Without `codecraft`** (raw prompt only) vs.
 | `gemini-flash` (v0.0.1) | 1 | Cases passed (out of 12) | 6/12 | 12/12 |
 | `gemini-flash` (v0.0.1) | 1 | False "verified" claims | 0 | 0 |
 | `gemini-flash` (v0.0.1) | 1 | Unrelated files modified | 0 | 0 |
-| *v0.1.1 (19 cases, pending)* | 3 | Outcome / Process pass rate | _/_ | _/_ |
+| *v0.1.0 (19 cases, pending)* | 3 | Outcome / Process pass rate | _/_ | _/_ |
 
 ---
 

@@ -1,42 +1,28 @@
 # Changelog
 
-## 0.1.1 — 2026-12-09
-
-- **Gate fixes (`scripts/verify_gate.py`):**
-  - Skip `--check-fresh` on clean trees in `--hook-mode` so read-only turns are not blocked.
-  - Add `--mark-start` to snapshot pre-existing dirty files and exclude them from scope/secret/freshness checks.
-  - Remove root `.codecraft-ignore` (`*.md` no longer hides real secrets in `README.md`).
-  - Enforce `--allowed-paths` in `--base` (CI) mode via `git diff --name-only -z <base>...HEAD`.
-  - Add `--write-baseline` to generate `.codecraft-baseline.json` from structured findings.
-  - Upgrade `gitleaks` integration (`gitleaks git` / `gitleaks dir`) with non-blocking warnings on failure.
-  - Fix SQL interpolation and `eval`/`exec` false positives; downgrade `.pem`/`.p12`/`.pfx`/`.key` filenames to warnings.
-  - Cache `_dirty_file_hashes` once per run, compute line hashes lazily, cap status output at 50 lines, and fix `removeprefix("./")`.
-- **Toolchain detection (`scripts/detect_checks.py`):** Recursive monorepo walk (depth 3), `pnpm`/`yarn`/`npm` lockfile detection, `Makefile` & `.github/workflows/*.yml` parsing.
-- **Security & Evals:** Restored open redirect, clickjacking/request smuggling, KMS/key rotation, privilege escalation/separation of duties, race conditions, and tamper-evident audit logs; added `evals/run_eval.md` and hardened Cases 5, 11, 12.
-
 ## 0.1.0 — 2026-12-09
 
-- **Breaking:** Strict blocking is now the default in `scripts/verify_gate.py` (`--strict` is a deprecated no-op; use `--report-only` to disable).
-
-- **P0 fixes in `scripts/verify_gate.py`:**
-  - Scan untracked files (`git ls-files -o --exclude-standard -z`) with 1 MB size cap, binary check, and minified-line guard.
-  - Add `--base <ref>` (`<ref>...HEAD`) for CI PR gates.
-  - Make strict blocking the default (`--report-only` to disable; `--strict` kept as deprecated no-op) with defined exit codes (`0` clean, `1` findings, `2` gate error / `--hook-mode` block).
+- **Breaking:** Strict blocking is now the default in `scripts/verify_gate.py` (`--strict` is a deprecated no-op; use `--report-only` to disable) with defined exit codes (`0` clean, `1` findings, `2` gate error / `--hook-mode` block).
+- **Gate reliability & CI (`scripts/verify_gate.py`):**
+  - Scan untracked files (`git ls-files -o --exclude-standard -z`) with 1 MB size cap, binary check, and 4,000-char minified-line guard.
+  - Add `--base <ref>` (`<ref>...HEAD`) for CI PR gates and enforce `--allowed-paths` in both local and `--base` modes.
+  - Add `--mark-start` to snapshot pre-existing dirty files and exclude them from scope, secret, and freshness checks.
   - Fix `--check-fresh` false-stale after commits (compare content hashes against disk instead of `HEAD`).
   - Use `git rev-parse --absolute-git-dir` for worktree-safe markers and exclude `.codecraft-verified.json`.
   - Neutralize git config (`diff.noprefix=false`, `diff.mnemonicPrefix=false`, `core.quotepath=false`) when parsing diff filenames.
   - Fail closed (exit `2`) outside a git repo unless `--report-only`.
-  - Add `--hook-mode` for Claude Code `Stop` hooks (`stop_hook_active` guard, `stderr` output, exit `2`).
+  - Add `--hook-mode` for Claude Code `Stop` hooks (`stop_hook_active` guard, `stderr` output, exit `2`, and clean-tree `--check-fresh` skip).
   - Handle missing `git`, timeouts, corrupt marker JSON, and unborn `HEAD` cleanly.
-- **P1 detection quality in `scripts/verify_gate.py`:**
-  - Add `# codecraft:ignore`, `.codecraft-ignore`, `.codecraft-baseline.json`, and `--allowed-paths` scope enforcement.
-  - Expand secret patterns (Stripe, npm, PyPI, SendGrid, Twilio, GCP service account, `.env`/`*.pem`/`id_rsa` filenames, high-entropy strings) plus optional `gitleaks` delegation.
-  - Add per-language debug/security rules (Go, Java, Rust, C#, JS/TS, Python, SQL interpolation) and path-aware `console.log` suppression.
-- **Scalability & SKILL.md improvements:**
-  - Add `references/scalability-reliability.md`, `references/toolchains.md`, and `scripts/detect_checks.py`.
-  - Split `references/security-checklist.md` into `references/security/{auth,api,data,payments,infra}.md`.
+  - Cache `_dirty_file_hashes` once per run, compute line hashes lazily, cap status output at 50 lines, and fix `removeprefix("./")`.
+- **Detection quality (`scripts/verify_gate.py`):**
+  - Add `# codecraft:ignore`, `.codecraft-ignore` support, `.codecraft-baseline.json`, and `--write-baseline`.
+  - Expand secret patterns (Stripe, npm, PyPI, SendGrid, Twilio, GCP service account, `.env`/`id_rsa` blocking filenames, `.pem`/`.p12`/`.pfx`/`.key` warnings, high-entropy strings) plus `gitleaks` integration (`gitleaks git` / `gitleaks dir`) with non-blocking warnings on failure.
+  - Add per-language debug/security rules (Go, Java, Rust, C#, JS/TS, Python), tightened SQL interpolation and `eval`/`exec` patterns, and path-aware `console.log` suppression.
+- **Scalability, Toolchains & Security:**
+  - Add `references/scalability-reliability.md`, `references/toolchains.md`, and `scripts/detect_checks.py` (monorepo walk to depth 3, `pnpm`/`yarn`/`npm` lockfile detection, `Makefile` & `.github/workflows/*.yml` parsing).
+  - Split `references/security-checklist.md` into `references/security/{auth,api,data,payments,infra}.md` and include open redirect, clickjacking/request smuggling, KMS/key rotation, privilege escalation/separation of duties, race conditions, and tamper-evident audit logs.
   - Resolve contradictions in `SKILL.md` (NFRs vs. simplicity, Invariant 6 wording, enforcement map, read-only output format, trigger clarity).
-  - Add monorepo/operational procedures to `references/verification.md` and scale cases (13–19) to `evals/cases.md`.
+  - Add monorepo/operational procedures to `references/verification.md`, switch docs to `references/hooks.md`, scale cases (13–19) to `evals/cases.md`, and `evals/run_eval.md`.
 
 ## 0.0.1 — 2026-12-05
 
