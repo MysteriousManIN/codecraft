@@ -5,7 +5,7 @@
 - [ ] **GraphQL & Webhooks**: Enforce query depth/complexity/per-resolver authz; verify webhook signatures with constant-time comparison + timestamp/replay checks.
 - [ ] **Safe errors**: Return generic client errors; never expose stack traces, SQL errors, internal paths, or secrets.
 - [ ] **Injection & XSS**: Parameterized SQL/NoSQL queries; context-aware output encoding, HTML sanitization, and strict **CSP**.
-- [ ] **SSRF, RCE & Path Traversal**: Allowlist outbound URLs/IPs (block `169.254.169.254` and private ranges); never pass untrusted input to `eval`/`exec`/`shell=True`; canonicalize paths against a base directory.
+- [ ] **SSRF, RCE & Path Traversal**: Allowlist outbound URLs/IPs (block `169.254.169.254` and private ranges); never pass untrusted input to `eval`/`exec`/`shell=True`; canonicalize paths against a base directory. <!-- # codecraft:ignore -->
 - [ ] **Deserialization, Mass Assignment & XXE**: Explicit field allowlists (guard `__proto__`/`constructor`); never use `pickle`/`yaml.load` on untrusted data; disable XML external entities/DTDs.
 - [ ] **Open redirect, clickjacking & request smuggling**: Allow redirects only to relative paths or an explicit domain allowlist; set CSP `frame-ancestors` (and `X-Frame-Options`); ensure consistent HTTP parsing across proxies and backends.
 - [ ] **Race conditions**: Protect concurrent state transitions (balances, coupons, one-time tokens) with atomic updates, DB locks, or optimistic concurrency control.

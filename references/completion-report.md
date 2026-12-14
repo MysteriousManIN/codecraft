@@ -63,6 +63,7 @@ and any trade-offs made>
 | Pasting output from before the last edit | Re-run after the last edit; freshness required |
 | Hiding a failed check behind a passing one | `VERDICT: FAIL -- <reason>` with the failing output |
 | Reviewing your own diff as the only check | Self-review is supplementary; cite executable evidence |
+| "Tests pass" taken from compacted output with a WARNING or no count | Open the raw log; report UNVERIFIED if still unclear |
 
 ## Scope of the report
 
@@ -73,3 +74,28 @@ and any trade-offs made>
 - **Read-only work** (research, review, plan, explanation): use a short
   summary with no `What Changed` or `Evidence` sections; state clearly that no
   files were changed.
+
+## Terse report
+
+Same four headings and required content; only prose shrinks. Validate structure
+with `python scripts/check_report.py <file>`:
+
+```markdown
+## What Changed
+- pricing.py: fix discount rounding (half-up). Rename calc -> calculate_total.
+
+## Evidence
+- Tests: `compact_run -- pytest -q` -> 47 passed, exit=0, 14:02 (after last edit).
+- Lint: `compact_run -- ruff check .` -> exit=0, no diagnostics.
+- VERDICT: PASS
+
+## Why
+Root cause: rounding in apply_discount, not callers. Rejected: round() at call sites (symptom fix).
+
+## Unverified
+- The integration suite was not run: it needs database credentials that are not available here.
+```
+
+Rules: keep all four headings; `Evidence` keeps command, count, exit code, and
+timing; every `Unverified` item is a full sentence with a reason; `VERDICT`
+exact.

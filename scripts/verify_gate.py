@@ -78,6 +78,8 @@ DEBUG_PATTERNS: list[tuple[str, re.Pattern[str], set[str] | None]] = [
     ("printStackTrace", re.compile(r"\.printStackTrace\s*\("), {".java"}),
     ("dbg!", re.compile(r"\bdbg!\s*\("), {".rs"}),
     ("Console.WriteLine", re.compile(r"\bConsole\.WriteLine\s*\("), {".cs"}),
+    ("Swift print()", re.compile(r"\bprint\s*\("), {".swift"}),
+    ("Kotlin println()", re.compile(r"\bprintln\s*\("), {".kt", ".kts"}),
 ]
 
 _SQL_STMT = r"(?:SELECT\s[^\"']*?\sFROM|INSERT\s+INTO|UPDATE\s+\S+\s+SET|DELETE\s+FROM)"
@@ -109,6 +111,18 @@ SECURITY_PATTERNS: list[tuple[str, re.Pattern[str], set[str] | None]] = [
         re.compile(rf"""(?i)(?:\bf["'][^"']*\b{_SQL_STMT}[^"']*\{{|["'][^"']*\b{_SQL_STMT}[^"']*["']\s*\+\s*\w)"""),
         None,
     ),
+    ("PHP unserialize()", re.compile(r"\bunserialize\s*\("), {".php"}),
+    ("Ruby Marshal.load", re.compile(r"\bMarshal\.load\s*\("), {".rb"}),
+    ("Ruby YAML.load", re.compile(r"\bYAML\.load\s*\("), {".rb"}),
+    ("C# BinaryFormatter", re.compile(r"\bBinaryFormatter\b"), {".cs"}),
+    ("Unsafe C gets()", re.compile(r"\bgets\s*\("), {".c", ".h", ".cpp", ".cc", ".cxx", ".hpp"}),
+    ("Unsafe C strcpy()", re.compile(r"\bstrcpy\s*\("), {".c", ".h", ".cpp", ".cc", ".cxx", ".hpp"}),
+    ("Piped curl-to-shell", re.compile(r"\bcurl\b[^|\n]*\|\s*(?:ba)?sh\b"), {".sh", ".bash", ".zsh", ".yml", ".yaml"}),
+    ("World-writable chmod 777", re.compile(r"\bchmod\s+(?:-R\s+)?777\b"), {".sh", ".bash", ".zsh", ".dockerfile", ".yml", ".yaml"}),
+    ("Terraform open CIDR 0.0.0.0/0", re.compile(r"0\.0\.0\.0/0"), {".tf", ".tfvars"}),
+    ("Terraform public-read ACL", re.compile(r"public-read"), {".tf", ".tfvars"}),
+    ("Dockerfile USER root", re.compile(r"^\s*USER\s+root\b", re.IGNORECASE), {".dockerfile"}),
+    ("Dockerfile :latest tag", re.compile(r"^\s*FROM\s+\S+:latest\b", re.IGNORECASE), {".dockerfile"}),
 ]
 
 QUOTED_LONG_RE = re.compile(r"""["']([A-Za-z0-9+/=_-]{32,})["']""")
@@ -248,7 +262,8 @@ def scan_added_lines_structured(
         if len(line) > MAX_LINE_LEN or "codecraft:ignore" in line:
             continue
 
-        ext = Path(current_file).suffix.lower()
+        name_lower = Path(current_file).name.lower()
+        ext = ".dockerfile" if (name_lower == "dockerfile" or name_lower.startswith("dockerfile.")) else Path(current_file).suffix.lower()
         lhash: str | None = None
 
         def lh() -> str:
@@ -269,7 +284,7 @@ def scan_added_lines_structured(
         for label, pat, exts in DEBUG_PATTERNS:
             if exts is not None and ext not in exts:
                 continue
-            if label in {"console.log", "fmt.Println", "Console.WriteLine"} and _is_cli_or_test_path(current_file):
+            if label in {"console.log", "fmt.Println", "Console.WriteLine", "Swift print()", "Kotlin println()"} and _is_cli_or_test_path(current_file):
                 continue
             if pat.search(line):
                 h = lh()
@@ -594,6 +609,12 @@ def main() -> int:
         action="store_true",
         help="Claude Code Stop hook mode: checks stop_hook_active, writes blocks to stderr, exits 2 on block.",
     )
+    parser.add_argument(
+        "--format",
+        choices=("full", "compact", "json"),
+        default="full",
+        help="Output format (default: full).",
+    )
     args = parser.parse_args()
 
     if args.hook_mode:
@@ -624,15 +645,16 @@ def main() -> int:
 
         since_start = None if args.base else changed_since_start(repo_root, dirty_hashes)
 
-        print("=== GIT STATUS ===", file=out_stream)
-        if dirty_hashes:
-            dirty_list = sorted(dirty_hashes.keys())
-            shown = dirty_list[:MAX_STATUS_LINES]
-            print("\n".join(shown), file=out_stream)
-            if len(dirty_list) > MAX_STATUS_LINES:
-                print(f"... {len(dirty_list) - MAX_STATUS_LINES} more", file=out_stream)
-        else:
-            print("(clean)", file=out_stream)
+        if args.format == "full":
+            print("=== GIT STATUS ===", file=out_stream)
+            if dirty_hashes:
+                dirty_list = sorted(dirty_hashes.keys())
+                shown = dirty_list[:MAX_STATUS_LINES]
+                print("\n".join(shown), file=out_stream)
+                if len(dirty_list) > MAX_STATUS_LINES:
+                    print(f"... {len(dirty_list) - MAX_STATUS_LINES} more", file=out_stream)
+            else:
+                print("(clean)", file=out_stream)
 
         if args.base:
             diff_res = run_git([*DIFF_ARGS, f"{args.base}...HEAD"], repo_root)
@@ -696,6 +718,48 @@ def main() -> int:
                 if not fresh:
                     blocking.extend(stale_msgs)
 
+        has_strict_warn = (args.warn_strict and (debugs or security_warnings)) or (
+            args.security_strict and security_warnings
+        )
+        failed = bool(blocking or has_strict_warn)
+        exit_code = 0 if (not failed or args.report_only) else (2 if args.hook_mode else 1)
+
+        if args.format == "json":
+            payload = {
+                "blocking": blocking,
+                "warnings": security_warnings,
+                "debug": debugs,
+                "exit": exit_code,
+            }
+            print(json.dumps(payload), file=out_stream)
+            return exit_code
+
+        if args.format == "compact":
+            if not blocking and not security_warnings and not debugs:
+                print("codecraft gate: clean (no blocking findings).", file=out_stream)
+                return exit_code
+            print(
+                f"codecraft gate: blocking={len(blocking)} security={len(security_warnings)} debug={len(debugs)}",
+                file=out_stream,
+            )
+            if security_warnings:
+                print("=== SECURITY REVIEW WARNINGS ===", file=out_stream)
+                for item in security_warnings[:10]:
+                    print(f"- {item}", file=out_stream)
+                if len(security_warnings) > 10:
+                    print(f"... {len(security_warnings) - 10} more (use --format full)", file=out_stream)
+            if debugs:
+                print("=== DEBUG WARNINGS (non-blocking) ===", file=out_stream)
+                for item in debugs[:10]:
+                    print(f"- {item}", file=out_stream)
+                if len(debugs) > 10:
+                    print(f"... {len(debugs) - 10} more (use --format full)", file=out_stream)
+            if blocking:
+                print("=== BLOCKING GATE FINDINGS ===", file=out_stream)
+                for item in blocking:
+                    print(f"- {item}", file=out_stream)
+            return exit_code
+
         if security_warnings:
             print("\n=== SECURITY REVIEW WARNINGS ===", file=out_stream)
             for item in security_warnings:
@@ -706,21 +770,15 @@ def main() -> int:
             for item in debugs:
                 print(f"- {item}", file=out_stream)
 
-        has_strict_warn = (args.warn_strict and (debugs or security_warnings)) or (
-            args.security_strict and security_warnings
-        )
-
-        if blocking or has_strict_warn:
+        if failed:
             if blocking:
                 print("\n=== BLOCKING GATE FINDINGS ===", file=out_stream)
                 for item in blocking:
                     print(f"- {item}", file=out_stream)
-            if args.report_only:
-                return 0
-            return 2 if args.hook_mode else 1
+            return exit_code
 
         print("\ncodecraft gate: clean (no blocking findings).", file=out_stream)
-        return 0
+        return exit_code
 
     except GateError as exc:
         print(f"codecraft gate: {exc}", file=sys.stderr)

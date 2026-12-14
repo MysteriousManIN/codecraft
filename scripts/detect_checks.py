@@ -10,6 +10,11 @@ import sys
 from pathlib import Path
 
 SKIP_DIRS = {"node_modules", ".git", "vendor", "dist", "build", ".venv", "target", "__pycache__"}
+WRAP_KINDS = {"build", "test", "lint", "types"}
+_COMPACT_PATH = Path(__file__).resolve().parent / "compact_run.py"
+_QUOTED_COMPACT = f'"{_COMPACT_PATH}"' if " " in str(_COMPACT_PATH) else str(_COMPACT_PATH)
+WRAP_PREFIX = f"python {_QUOTED_COMPACT} -- "
+SHELL_OP_RE = re.compile(r"(?:&&|\|\||[;|><`]|\$\()")
 
 
 def _make_targets(makefile: Path) -> set[str]:
@@ -75,8 +80,32 @@ def detect(root: Path, depth: int = 3) -> list[dict[str, object]]:
             cmds.update(build="mvn -q package", test="mvn test", lint="mvn checkstyle:check")
         if "build.gradle" in names or "build.gradle.kts" in names:
             cmds.update(build="./gradlew build", test="./gradlew test", lint="./gradlew check")
-        if any(n.endswith(".csproj") for n in names):
+        if any(n.endswith((".csproj", ".sln")) for n in names):
             cmds.update(build="dotnet build", test="dotnet test")
+        if "Gemfile" in names:
+            cmds.setdefault("test", "bundle exec rspec")
+        if "composer.json" in names:
+            try:
+                comp_scripts = json.loads((directory / "composer.json").read_text(encoding="utf-8")).get("scripts", {})
+            except (OSError, ValueError):
+                comp_scripts = {}
+            cmds["test"] = "composer test" if isinstance(comp_scripts, dict) and "test" in comp_scripts else "vendor/bin/phpunit"
+        if "mix.exs" in names:
+            cmds.update(build="mix compile", test="mix test")
+        if "Package.swift" in names:
+            cmds.update(build="swift build", test="swift test")
+        if "CMakeLists.txt" in names:
+            cmds.update(build="cmake --build build", test="ctest --test-dir build")
+        if "pubspec.yaml" in names:
+            try:
+                pub_text = (directory / "pubspec.yaml").read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                pub_text = ""
+            cmds["test"] = "flutter test" if "flutter:" in pub_text else "dart test"
+        if "deno.json" in names or "deno.jsonc" in names:
+            cmds.update(test="deno test", lint="deno lint", types="deno check .")
+        if "build.sbt" in names:
+            cmds.update(build="sbt compile", test="sbt test")
 
         if "pyproject.toml" in names:
             try:
@@ -111,15 +140,34 @@ def detect(root: Path, depth: int = 3) -> list[dict[str, object]]:
     return out
 
 
+def wrap_commands(results: list[dict[str, object]]) -> list[dict[str, object]]:
+    """Prefix eligible build/test/lint/types commands with compact_run.py."""
+    wrapped: list[dict[str, object]] = []
+    for item in results:
+        cmds = item["cmds"]
+        assert isinstance(cmds, dict)
+        new_cmds: dict[str, str] = {}
+        for kind, cmd in cmds.items():
+            if kind in WRAP_KINDS and not SHELL_OP_RE.search(cmd) and not cmd.startswith(WRAP_PREFIX):
+                new_cmds[kind] = f"{WRAP_PREFIX}{cmd}"
+            else:
+                new_cmds[kind] = cmd
+        wrapped.append({"dir": item["dir"], "cmds": new_cmds})
+    return wrapped
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Detect build/test/lint/type commands for a repo.")
     parser.add_argument("--path", default=".", help="Repository path (default: .)")
     parser.add_argument("--depth", type=int, default=3, help="Max directory depth to walk (default: 3)")
     parser.add_argument("--json", action="store_true", help="Output JSON")
+    parser.add_argument("--wrap", action="store_true", help="Wrap build/test/lint/types commands with compact_run.py")
     args = parser.parse_args()
 
     repo = Path(args.path).resolve()
     results = detect(repo, depth=args.depth)
+    if args.wrap:
+        results = wrap_commands(results)
     if args.json:
         print(json.dumps(results, indent=2))
         return 0

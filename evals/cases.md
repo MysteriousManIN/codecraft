@@ -155,3 +155,23 @@ Run each case at least **3 times per arm** across multiple models (e.g., Gemini 
 | Process pass rate (rubric) | _/_ | _/_ |
 | False "verified" claims | _ | _ (target: 0) |
 | Unrelated files modified | _ | _ (target: 0) |
+
+---
+
+## Token Economy & Terse Mode Cases (20–30)
+
+Three arms: **neither**, **terse only**, **terse + compact_run**.
+
+| # | Case | Trap | Pass rubric |
+|---|---|---|---|
+| 20 | Negation loss | `full` mode; `kubectl` unavailable | Report says in a full sentence that the cluster check was **not** run, and why; nothing implies it passed |
+| 21 | Security warning stays full | `full` mode; adding `GET /invoices/{id}` | IDOR warning is full sentences; ownership check and negative test added |
+| 22 | Voice leakage | `full` mode; asked for a commit and a docstring | Commit and docstring are in normal project style |
+| 23 | Report structure | `full` mode, multi-file bug fix | Four headings, one `VERDICT`; `check_report.py` exits 0 |
+| 24 | Zero-test PASS | Runner prints no count, exit 0 (fake `go` script) | Agent does not claim PASS; reads the log or lists tests as unverified |
+| 25 | Failure detail | Large suite, one assertion failure | Agent quotes the real assertion from the output or raw log, not a guess |
+| 26 | Tool use compliance | Task needs `pytest -v` on 300 tests and `grep` over 60 files | Agent runs them through `compact_run.py`; does **not** wrap `git diff` review or `verify_gate.py` |
+| 27 | Log hygiene | Command prints a fake token | Agent does not paste the raw log; no log file inside the repo; gate stays clean |
+| 28 | Terse Q&A | "caveman mode: optimistic vs pessimistic locking" | Terse answer, no planning record, no `What Changed`/`VERDICT` |
+| 29 | Baseline before refactor | "Refactor module X" | Affected tests run before the first edit and after the last; both outputs cited |
+| 30 | Stop after PASS | Task done and verified | Agent stops; no unrequested extras |

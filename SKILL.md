@@ -1,12 +1,13 @@
 ---
 name: codecraft
-version: 0.1.0
+version: 0.2.0
 description: >
   Use when implementing, fixing bugs, refactoring, migrating, optimizing
   performance/scale, or reviewing a code change or PR in a repository where
   correctness must be verified. Enforces understanding before coding, scoped
   edits, simplest correct solutions, secure defaults, NFR-aware design,
-  evidence-backed completion, and honest reporting.
+  evidence-backed completion, and honest reporting. Honors terse/caveman
+  output requests and token-budget constraints.
   DO NOT TRIGGER when: conceptual Q&A, documentation-only summaries, or
   non-code tasks.
 ---
@@ -42,7 +43,8 @@ check.
 5. **Evidence-backed completion.** A task is done only when the relevant
    build, tests, and lint/type checks were actually executed and their
    output observed *after* the last relevant edit. Stale evidence and
-   self-review do not count.
+   self-review do not count. Compacted output is evidence only under TOKEN
+   ECONOMY rules.
 6. **No repeated identical fix attempts; circuit breaker; mark uncertainty.**
    Never retry a failed fix unchanged -- after 2 failed attempts on the same
    hypothesis, stop editing, re-read logs/assumptions, or ask the user.
@@ -56,6 +58,8 @@ check.
 | 2 (scope) | `scripts/verify_gate.py --allowed-paths` |
 | 4 (secrets and hazards) | `scripts/verify_gate.py` pattern & gitleaks scan |
 | 5 (freshness) | `scripts/verify_gate.py --mark-verified` / `--check-fresh` |
+| 5 (compacted evidence) | `scripts/compact_run.py` (G1-G6) |
+| report structure | `scripts/check_report.py` |
 | 1, 3, 6 | Engineering judgment & review |
 
 ---
@@ -93,14 +97,17 @@ trivial-looking change with huge fanout is `deep`.
    risks, edge cases, and rollout/migration safety.
 4. **Implement** -- Make focused, consistent, maintainable changes without
    unrelated modifications. For bug fixes, follow the Reproducer recipe in
-   `references/verification.md` (failing test first, then minimal fix).
+   `references/verification.md` (failing test first, then minimal fix). For
+   refactors, run the affected tests first to record a baseline.
 5. **Optimize** -- Optimize against measured bottlenecks or stated NFRs;
    never sacrifice correctness or maintainability.
 6. **Verify** -- Build, test, lint, type-check, inspect the diff, validate
    requirements (see `references/verification.md`, `references/toolchains.md`,
    and `scripts/verify_gate.py`).
 7. **Report** -- Explain what changed, why, what was verified with evidence,
-   and what remains unresolved (see `references/completion-report.md`).
+   and what remains unresolved (see `references/completion-report.md`). Stop
+   after `VERDICT: PASS`: no extra polish, exploration, or unrequested
+   follow-up.
 
 ---
 
@@ -138,6 +145,23 @@ command blindly -- depth follows blast radius and uncertainty.
 
 ---
 
+## TOKEN ECONOMY (never overrides evidence)
+
+- **Quiet by default:** summary before detail (`git diff --stat`, `rg`), ranged
+  reads, capped output. Wrap noisy commands (>50 lines: tests, builds, lint,
+  grep, `git status/log`) in `python scripts/compact_run.py -- CMD`; it keeps
+  failures, exit code, and raw log path. Never wrap `git diff`, `verify_gate.py`,
+  or security reviews.
+- **Compacted PASS** needs `exit=0` and passed count > 0. On `WARNING`, no
+  count, or failure, read the footer's raw log.
+- **Terse voice** (`terse: off|lite|full`, default `lite`): chat only. Never
+  shorten code, commands, paths, errors, raw output, `VERDICT`, `Unverified`,
+  security/destructive warnings, questions, or repo text. Keep negations/numbers exact.
+
+Details: `references/token-economy.md`.
+
+---
+
 ## OUTPUT FORMAT
 
 Follow the completion report template in `references/completion-report.md`
@@ -149,20 +173,20 @@ with no `What Changed` or `Evidence` sections.
 
 ## WORKSPACE, CONTEXT & DELEGATION
 
-- **Economical reading:** Search with `rg`/grep first; read targeted line
-  ranges instead of dumping whole large files; never re-read unchanged files.
+- **Economical reading:** see TOKEN ECONOMY.
 - **Git hygiene:** Never revert or overwrite pre-existing uncommitted user
   changes. Inspect `git diff --stat` before reporting done. Never
   force-push, hard-reset, or amend without explicit user approval.
 - **Subagents & parallel work:** Use read-only subagents for broad
   codebase exploration. Keep edits single-owner or isolated per branch/worktree,
-  and run final verification after merging.
+  and run final verification after merging. Subagents return <=30-line reports:
+  `path:line - fact`, no file dumps.
 
 ---
 
 ## DEEP REFERENCES
 
-Load only what the task requires:
+Load as needed (`scripts/` paths are relative to the skill dir; use absolute paths in projects):
 
 | Reference | Load when |
 |---|---|
@@ -173,5 +197,8 @@ Load only what the task requires:
 | `references/toolchains.md` | mapping project marker files to build/test/lint/type commands |
 | `references/completion-report.md` | writing the final completion report or read-only summary |
 | `references/hooks.md` | setting up mechanical pre-completion, Stop, or CI hooks |
+| `references/token-economy.md` | `terse` is not `off`, or output is large |
 | `scripts/verify_gate.py` | running automated diff, scope, secret, and staleness checks |
 | `scripts/detect_checks.py` | detecting build/test/lint/type commands for the current repo |
+| `scripts/compact_run.py` | running noisy commands; `--gain` shows savings |
+| `scripts/compress_memory.py` | trimming CLAUDE.md/AGENTS.md/SKILL.md; `--budget N` |

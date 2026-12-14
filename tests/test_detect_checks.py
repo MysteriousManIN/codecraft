@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -70,6 +71,53 @@ class DetectChecksTests(unittest.TestCase):
             self.assertNotIn("types", res["."])
             self.assertIn(".github/workflows", res)
             self.assertIn("pytest -q", res[".github/workflows"]["ci"])
+
+    def test_wrap_prefixes_commands_and_skips_shell_ops(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "pyproject.toml").write_text("[project]\nname='x'\n[tool.ruff]\n", encoding="utf-8")
+            (root / ".github" / "workflows").mkdir(parents=True)
+            (root / ".github" / "workflows" / "ci.yml").write_text(
+                "jobs:\n  test:\n    steps:\n      - run: pytest -q && ruff check .\n", encoding="utf-8"
+            )
+            default_out = subprocess.run(
+                [sys.executable, "-I", str(SCRIPTS_DIR / "detect_checks.py"), "--path", str(root)],
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotIn("compact_run.py", default_out.stdout)
+
+            wrapped_out = subprocess.run(
+                [sys.executable, "-I", str(SCRIPTS_DIR / "detect_checks.py"), "--path", str(root), "--wrap", "--json"],
+                capture_output=True,
+                text=True,
+            )
+            data = {entry["dir"]: entry["cmds"] for entry in json.loads(wrapped_out.stdout)}
+            self.assertEqual(data["."]["test"], f"{dc.WRAP_PREFIX}pytest")
+            self.assertEqual(data["."]["lint"], f"{dc.WRAP_PREFIX}ruff check .")
+            self.assertFalse(data[".github/workflows"]["ci"].startswith(dc.WRAP_PREFIX))
+
+    def test_broad_language_markers(self) -> None:
+        markers = [
+            ("dotnet", "App.sln", "test", "dotnet test"),
+            ("ruby", "Gemfile", "test", "bundle exec rspec"),
+            ("php", "composer.json", "test", "vendor/bin/phpunit"),
+            ("elixir", "mix.exs", "test", "mix test"),
+            ("swift", "Package.swift", "test", "swift test"),
+            ("cpp", "CMakeLists.txt", "test", "ctest --test-dir build"),
+            ("dart", "pubspec.yaml", "test", "dart test"),
+            ("deno", "deno.json", "test", "deno test"),
+            ("scala", "build.sbt", "test", "sbt test"),
+        ]
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            for sub, fname, kind, expected in markers:
+                d = root / sub
+                d.mkdir()
+                (d / fname).write_text("{}" if fname.endswith(".json") else "", encoding="utf-8")
+            res = {entry["dir"]: entry["cmds"] for entry in dc.detect(root)}
+            for sub, _, kind, expected in markers:
+                self.assertEqual(res[sub][kind], expected, sub)
 
 
 if __name__ == "__main__":

@@ -119,3 +119,11 @@ After any fix or change:
 ```
 
 The edit at 10:05 invalidated the 10:00 PASS for anything the edit touched.
+
+## Compacted output
+
+When running noisy commands through `scripts/compact_run.py`, follow the
+evidence rules in `references/token-economy.md`:
+- A compacted PASS requires `exit=0` **and** a passed count > 0 in the footer/summary.
+- On `WARNING`, missing count, or any failure, read the `raw_log` path from the footer (a ranged read, not a re-run) and quote the real failing lines.
+- A compacted PASS has the exact same freshness rule as a raw PASS: any edit after the footer timestamp makes it stale.

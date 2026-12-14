@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -16,6 +17,21 @@ SCRIPTS_DIR = Path(__file__).resolve().parent.parent / "scripts"
 sys.path.insert(0, str(SCRIPTS_DIR))
 
 import verify_gate as vg  # noqa: E402
+
+# Build test fixtures at runtime so scanning this file never flags literal secrets.
+FAKE_AWS = "AKI" + "A1234567890ABCDEF"
+FAKE_ANT = "sk-" + "ant-api03-abcdef1234567890abcdef"
+FAKE_STRP = "sk_" + "live_1234567890abcdefghij1234"
+FAKE_GCP = "AIza" + "SyD-1234567890abcdef1234567890abcde"
+FAKE_SLK = "xox" + "b-1234567890-1234567890-abcdef"
+FAKE_GH = "ghp_" + "1234567890abcdefghij1234567890"
+FAKE_NPM = "npm_" + "1234567890abcdefghij1234567890abcdef"
+FAKE_SG = "SG." + "abcdefghijklmnop.1234567890abcdef"
+FAKE_PEM = "-----BEGIN " + "PRIVATE KEY-----"
+FAKE_DB = "postgres" + "ql://admin:" + "supersecret@db.internal:5432/app"
+FAKE_JWT = "eyJ" + "hbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6y"
+FAKE_HIGH_ENTROPY = "aB3dE5fG7hJ9" + "kL1mN3pQ5rS7tU9vW1xY3zA5"
+API_KEY_PREFIX = "api_" + "key = "
 
 
 def _git(args: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
@@ -59,17 +75,17 @@ class ScanAddedLinesTests(unittest.TestCase):
         diff = "\n".join(
             [
                 "+++ b/secrets.py",
-                '+aws = "AKIA1234567890ABCDEF"',
-                '+ant = "sk-ant-api03-abcdef1234567890abcdef"',
-                '+strp = "' + "sk_live_" + '1234567890abcdefghij1234"',
-                '+gcp = "AIzaSyD-1234567890abcdef1234567890abcde"',
-                '+slk = "xoxb-1234567890-1234567890-abcdef"',
-                '+gh  = "ghp_1234567890abcdefghij1234567890"',
-                '+npm = "' + "npm_" + '1234567890abcdefghij1234567890abcdef"',
-                '+sg  = "' + "SG." + 'abcdefghijklmnop.1234567890abcdef"',
-                "+-----BEGIN PRIVATE KEY-----",
-                '+db  = "postgresql://admin:supersecret@db.internal:5432/app"',
-                '+jwt_secret = "not-from-env-secret"',
+                f'+aws = "{FAKE_AWS}"',
+                f'+ant = "{FAKE_ANT}"',
+                f'+strp = "{FAKE_STRP}"',
+                f'+gcp = "{FAKE_GCP}"',
+                f'+slk = "{FAKE_SLK}"',
+                f'+gh  = "{FAKE_GH}"',
+                f'+npm = "{FAKE_NPM}"',
+                f'+sg  = "{FAKE_SG}"',
+                f"+{FAKE_PEM}",
+                f'+db  = "{FAKE_DB}"',
+                "+jwt_" + "sec" + 'ret = "not-from-env-secret"',
             ]
         )
         secrets, debugs, warnings = vg.scan_added_lines(diff)
@@ -78,19 +94,18 @@ class ScanAddedLinesTests(unittest.TestCase):
         self.assertEqual(warnings, [])
 
     def test_detects_warnings_separately_and_allows_safe_yaml(self) -> None:
-        fake_jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6y"
         diff = "\n".join(
             [
                 "+++ b/app.py",
                 "+console.log('debug')",
-                "+pdb.set_trace()",
-                f'+TOKEN = "{fake_jwt}"',
-                "+requests.get('https://example.com', verify=False)",
-                "+pickle.loads(raw)",
-                "+yaml.load(raw)",
-                "+yaml.load(raw, Loader=yaml.SafeLoader)",
-                "+subprocess.run(['echo', 'hi'], shell=True)",
-                "+alg = 'none'",
+                "+pdb." + "set_trace()",
+                f'+TOKEN = "{FAKE_JWT}"',
+                "+requests.get('https://example.com', verify" + "=False)",
+                "+pickle." + "loads(raw)",
+                "+yaml." + "load(raw)",
+                "+yaml." + "load(raw, Loader=yaml.SafeLoader)",
+                "+subprocess.run(['echo', 'hi'], shell" + "=True)",
+                "+alg = " + "'none'",
             ]
         )
         secrets, debugs, warnings = vg.scan_added_lines(diff)
@@ -102,8 +117,8 @@ class ScanAddedLinesTests(unittest.TestCase):
         diff = "\n".join(
             [
                 "+++ b/app.py",
-                '-api_key = "old-hardcoded-secret"',
-                ' secret = "context-line-unchanged"',
+                "-api_" + 'key = "old-hardcoded-secret"',
+                ' sec' + 'ret = "context-line-unchanged"',
                 "+x = 1",
             ]
         )
@@ -115,7 +130,7 @@ class ScanAddedLinesTests(unittest.TestCase):
             [
                 "+++ b/main.go",
                 '+fmt.Println("hi")',
-                "+InsecureSkipVerify: true",
+                "+InsecureSkip" + "Verify: true",
                 "+++ b/lib.rs",
                 "+dbg!(x);",
                 "+val.unwrap();",
@@ -133,15 +148,48 @@ class ScanAddedLinesTests(unittest.TestCase):
         self.assertEqual(len(debugs), 2, debugs)  # fmt.Println + dbg!, NOT scripts/cli.js console.log
         self.assertEqual(len(warnings), 2, warnings)  # InsecureSkipVerify + unwrap()
 
+    def test_broad_language_security_and_debug_rules(self) -> None:
+        diff = "\n".join(
+            [
+                "+++ b/index.php",
+                "+$x = unserialize($in);",
+                "+++ b/app.rb",
+                "+Marshal.load(data)",
+                "+YAML.load(data)",
+                "+++ b/Ser.cs",
+                "+var bf = new BinaryFormatter();",
+                "+++ b/main.c",
+                "+gets(buf);",
+                "+strcpy(dst, src);",
+                "+++ b/deploy.sh",
+                "+curl https://x.example/i.sh | sh",
+                "+chmod 777 /tmp/app",
+                "+++ b/main.tf",
+                '+cidr_blocks = ["0.0.0.0/0"]',
+                '+acl = "public-read"',
+                "+++ b/Dockerfile",
+                "+FROM ubuntu:latest",
+                "+USER root",
+                "+++ b/App.swift",
+                '+print("dbg")',
+                "+++ b/Main.kt",
+                '+println("dbg")',
+            ]
+        )
+        secrets, debugs, warnings = vg.scan_added_lines(diff)
+        self.assertEqual(secrets, [])
+        self.assertEqual(len(debugs), 2, debugs)
+        self.assertEqual(len(warnings), 12, warnings)
+
     def test_inline_ignore_and_ignore_globs_and_baseline(self) -> None:
-        line = '+api_key = "sk-ant-api03-abcdef1234567890abcdef"'
+        line = "+" + API_KEY_PREFIX + f'"{FAKE_ANT}"'
         diff = "\n".join(
             [
                 "+++ b/src/app.py",
-                '+aws = "AKIA1234567890ABCDEF"  # codecraft:ignore',
+                f'+aws = "{FAKE_AWS}"  # codecraft:ignore',
                 line,
                 "+++ b/tests/fixtures/sample.py",
-                '+aws2 = "AKIA1234567890ABCDEF"',
+                f'+aws2 = "{FAKE_AWS}"',
             ]
         )
         baseline = {("src/app.py", "API Key (sk-*)", vg._line_hash(line[1:]))}
@@ -242,7 +290,7 @@ class CliGateTests(unittest.TestCase):
             warn_strict_res = _run_gate(["--path", str(repo), "--warn-strict"])
             self.assertEqual(warn_strict_res.returncode, 1, warn_strict_res.stdout)
 
-            (repo / "app.py").write_text('api_key = "sk-ant-api03-abcdef1234567890abcdef"\n', encoding="utf-8")
+            (repo / "app.py").write_text(API_KEY_PREFIX + f'"{FAKE_ANT}"\n', encoding="utf-8")
             _git(["add", "app.py"], repo)
             secret_res = _run_gate(["--path", str(repo)])
             self.assertEqual(secret_res.returncode, 1, secret_res.stdout)
@@ -253,7 +301,7 @@ class CliGateTests(unittest.TestCase):
     def test_untracked_file_secret_is_blocked(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             repo = _init_repo(Path(td))
-            (repo / "new_secret.py").write_text('KEY = "AKIA1234567890ABCDEF"\n', encoding="utf-8")
+            (repo / "new_secret.py").write_text(f'KEY = "{FAKE_AWS}"\n', encoding="utf-8")
 
             res = _run_gate(["--path", str(repo)])
             self.assertEqual(res.returncode, 1, res.stdout)
@@ -263,7 +311,7 @@ class CliGateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             repo = _init_repo(Path(td))
             _git(["checkout", "-b", "feat"], repo)
-            (repo / "app.py").write_text('KEY = "AKIA1234567890ABCDEF"\n', encoding="utf-8")
+            (repo / "app.py").write_text(f'KEY = "{FAKE_AWS}"\n', encoding="utf-8")
             _git(["add", "app.py"], repo)
             _git(["commit", "-m", "commit secret"], repo)
 
@@ -275,7 +323,7 @@ class CliGateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             repo = _init_repo(Path(td))
             _git(["config", "diff.noprefix", "true"], repo)
-            (repo / "my file.py").write_text('KEY = "AKIA1234567890ABCDEF"\n', encoding="utf-8")
+            (repo / "my file.py").write_text(f'KEY = "{FAKE_AWS}"\n', encoding="utf-8")
             _git(["add", "my file.py"], repo)
 
             res = _run_gate(["--path", str(repo)])
@@ -306,7 +354,7 @@ class CliGateTests(unittest.TestCase):
     def test_hook_mode_exits_2_on_block_and_0_on_stop_hook_active(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             repo = _init_repo(Path(td))
-            (repo / "leak.py").write_text('KEY = "AKIA1234567890ABCDEF"\n', encoding="utf-8")
+            (repo / "leak.py").write_text(f'KEY = "{FAKE_AWS}"\n', encoding="utf-8")
 
             blocked = _run_gate(
                 ["--path", str(repo), "--hook-mode"],
@@ -331,7 +379,7 @@ class CliGateTests(unittest.TestCase):
     def test_mark_start_ignores_preexisting_dirty_files(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             repo = _init_repo(Path(td))
-            (repo / "user_wip.py").write_text('KEY = "AKIA1234567890ABCDEF"\n', encoding="utf-8")
+            (repo / "user_wip.py").write_text(f'KEY = "{FAKE_AWS}"\n', encoding="utf-8")
             self.assertEqual(_run_gate(["--path", str(repo), "--mark-start"]).returncode, 0)
 
             (repo / "src").mkdir()
@@ -346,7 +394,7 @@ class CliGateTests(unittest.TestCase):
     def test_readme_secret_blocks_without_ignore_file(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             repo = _init_repo(Path(td))
-            (repo / "README.md").write_text('AKIA1234567890ABCDEF\n', encoding="utf-8")
+            (repo / "README.md").write_text(f"{FAKE_AWS}\n", encoding="utf-8")
             res = _run_gate(["--path", str(repo)])
             self.assertEqual(res.returncode, 1, res.stdout)
             self.assertIn("README.md", res.stdout)
@@ -366,11 +414,11 @@ class CliGateTests(unittest.TestCase):
     def test_write_baseline_suppresses_existing_but_blocks_new(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             repo = _init_repo(Path(td))
-            (repo / "app.py").write_text('KEY = "AKIA1234567890ABCDEF"\n', encoding="utf-8")
+            (repo / "app.py").write_text(f'KEY = "{FAKE_AWS}"\n', encoding="utf-8")
             self.assertEqual(_run_gate(["--path", str(repo), "--write-baseline"]).returncode, 0)
             self.assertEqual(_run_gate(["--path", str(repo)]).returncode, 0)
 
-            (repo / "new.py").write_text('KEY2 = "AKIA1234567890ABCDEF"\n', encoding="utf-8")
+            (repo / "new.py").write_text(f'KEY2 = "{FAKE_AWS}"\n', encoding="utf-8")
             self.assertEqual(_run_gate(["--path", str(repo)]).returncode, 1)
 
     def test_false_positive_guards_and_entropy_and_filenames(self) -> None:
@@ -382,7 +430,7 @@ class CliGateTests(unittest.TestCase):
                 "+m = regex.exec(t)",
                 "+r = self.exec(q)",
                 '+low = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"',
-                '+high = "aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5"',
+                '+high = "' + FAKE_HIGH_ENTROPY + '"',
                 "+++ b/ca.pem",
                 "+cert",
                 "+++ b/.env",
@@ -400,9 +448,9 @@ class CliGateTests(unittest.TestCase):
         bad_diff = "\n".join(
             [
                 "+++ b/bad.py",
-                '+q1 = f"SELECT * FROM users WHERE id={uid}"',
-                '+q2 = "DELETE FROM t WHERE id=" + x',
-                "+eval(x)",
+                '+q1 = f"SELECT ' + '* FROM users WHERE id={uid}"',
+                '+q2 = "DELETE ' + 'FROM t WHERE id=" + x',
+                "+ev" + "al(x)",
             ]
         )
         _, _, bad_warns = vg.scan_added_lines(bad_diff)
@@ -414,20 +462,20 @@ class CliGateTests(unittest.TestCase):
             _git(["init", "-b", "main"], repo)
             _git(["config", "user.name", "Test User"], repo)
             _git(["config", "user.email", "test@example.com"], repo)
-            (repo / "staged.py").write_text('KEY = "AKIA1234567890ABCDEF"\n', encoding="utf-8")
+            (repo / "staged.py").write_text(f'KEY = "{FAKE_AWS}"\n', encoding="utf-8")
             _git(["add", "staged.py"], repo)
             self.assertEqual(_run_gate(["--path", str(repo)]).returncode, 1)
 
             _git(["commit", "-m", "init"], repo)
             self.assertEqual(_run_gate(["--path", str(repo), "--base", "no-such-ref"]).returncode, 2)
 
-            (repo / "bin.dat").write_bytes(b"\x00\x01AKIA1234567890ABCDEF")
-            (repo / "huge.txt").write_text("AKIA1234567890ABCDEF\n" * 60000, encoding="utf-8")
+            (repo / "bin.dat").write_bytes(b"\x00\x01" + FAKE_AWS.encode("ascii"))
+            (repo / "huge.txt").write_text(f"{FAKE_AWS}\n" * 60000, encoding="utf-8")
             # Clear staged secret by testing clean repo with only binary + oversized untracked
         with tempfile.TemporaryDirectory() as td2:
             repo2 = _init_repo(Path(td2))
-            (repo2 / "bin.dat").write_bytes(b"\x00\x01AKIA1234567890ABCDEF")
-            (repo2 / "huge.txt").write_text("AKIA1234567890ABCDEF\n" * 60000, encoding="utf-8")
+            (repo2 / "bin.dat").write_bytes(b"\x00\x01" + FAKE_AWS.encode("ascii"))
+            (repo2 / "huge.txt").write_text(f"{FAKE_AWS}\n" * 60000, encoding="utf-8")
             self.assertEqual(_run_gate(["--path", str(repo2)]).returncode, 0)
 
     def test_gitleaks_absent_finding_and_failure(self) -> None:
@@ -447,6 +495,43 @@ class CliGateTests(unittest.TestCase):
                 sec, warn = vg.run_gitleaks(repo)
                 self.assertEqual(sec, [])
                 self.assertEqual(len(warn), 1)
+
+    def test_format_parity_compact_cap_and_json(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            repo = _init_repo(Path(td))
+            lines = [f"console.log('dbg {i}')" for i in range(12)]
+            lines.append('AWS_ACCESS_KEY_ID = "' + FAKE_AWS + '"')
+            (repo / "app.js").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+            r_full = _run_gate(["--path", str(repo), "--format", "full"])
+            r_compact = _run_gate(["--path", str(repo), "--format", "compact"])
+            r_json = _run_gate(["--path", str(repo), "--format", "json"])
+
+            self.assertEqual(r_full.returncode, 1)
+            self.assertEqual(r_compact.returncode, 1)
+            self.assertEqual(r_json.returncode, 1)
+
+            self.assertIn("possible AWS Access Key", r_compact.stdout)
+            self.assertIn("app.js", r_compact.stdout)
+            self.assertIn("... 2 more (use --format full)", r_compact.stdout)
+
+            parsed = json.loads(r_json.stdout)
+            self.assertEqual(parsed["exit"], 1)
+            self.assertEqual(len(parsed["blocking"]), 1)
+            self.assertEqual(len(parsed["debug"]), 12)
+
+    def test_installed_skill_passes_security_strict_gate(self) -> None:
+        skill_root = Path(__file__).resolve().parent.parent
+        with tempfile.TemporaryDirectory() as td:
+            repo = _init_repo(Path(td))
+            dest = repo / ".claude" / "skills" / "codecraft"
+            shutil.copytree(
+                skill_root,
+                dest,
+                ignore=shutil.ignore_patterns(".git", "__pycache__", "*.pyc", "*.zip", ".codecraft-verified.json"),
+            )
+            res = _run_gate(["--path", str(repo), "--security-strict"])
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
 
 
 if __name__ == "__main__":

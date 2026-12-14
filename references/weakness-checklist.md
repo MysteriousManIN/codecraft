@@ -115,6 +115,10 @@ Run before reporting any task as done.
       fabricated
 - [ ] The completion report states what changed, evidence, why, and
       remaining risks (see completion-report.md)
+- [ ] Terse wording did not drop a negation, number, or qualifier in any claim
+- [ ] Every PASS from compacted output shows `exit=0` and a count > 0, or the raw log was read
+- [ ] No terse voice leaked into code, commits, comments, or docs
+- [ ] Raw logs were not pasted whole or committed
 
 ---
 

@@ -24,7 +24,7 @@ python scripts/verify_gate.py
 - Blocks on secrets, sensitive files (`.env`, `*.pem`, `id_rsa`), and
   `--allowed-paths` scope violations.
 - Add `--security-strict` to fail on security warnings (disabled TLS,
-  `shell=True`, raw JWTs, `innerHTML`, SQL interpolation, high-entropy strings),
+  `shell=True`, raw JWTs, `innerHTML`, SQL interpolation, high-entropy strings), <!-- # codecraft:ignore -->
   or `--warn-strict` to also fail on debug leftovers.
 
 To use **content-hash stale-PASS detection**:
@@ -111,3 +111,13 @@ python scripts/verify_gate.py
   `--allowed-paths "src/**" "tests/**"`). Note that in Python `fnmatch`, `*`
   crosses `/`, so `src/*` also matches `src/a/b.py`. Works in both local mode
   and `--base` (CI) mode.
+
+## 6. Token Economy
+
+- The `Stop` hook and `verify_gate.py` are unchanged; do **not** wrap
+  `verify_gate.py` in `compact_run.py` (its findings must be read in full, or
+  use `--format compact`).
+- `compact_run.py` raw logs live outside the repo (`$CODECRAFT_HOME` or system
+  temp dir), so the gate's untracked-file scan never sees them.
+- Optionally add `python scripts/compress_memory.py CLAUDE.md --budget 9500`
+  to pre-commit or CI as a size check.
