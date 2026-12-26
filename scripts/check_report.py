@@ -45,6 +45,21 @@ def _split_sections(text: str) -> dict[str, list[str]]:
     return sections
 
 
+def _extract_verdicts(text: str) -> list[str]:
+    verdicts: list[str] = []
+    in_fence = False
+    for ln in text.splitlines():
+        if ln.lstrip().startswith(("```", "~~~")):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        m = VERDICT_LINE_RE.match(ln.strip())
+        if m:
+            verdicts.append(m.group(1))
+    return verdicts
+
+
 def check_report(text: str) -> tuple[list[str], list[str]]:
     """Return (errors, warnings) for a completion report."""
     errors: list[str] = []
@@ -52,6 +67,17 @@ def check_report(text: str) -> tuple[list[str], list[str]]:
     sections = _split_sections(text)
 
     if not any(h in sections for h in REQUIRED_HEADINGS):
+        if "Impact Report" in sections:
+            if not READONLY_NO_CHANGE_RE.search(text):
+                errors.append(
+                    "Impact Report without completion headings requires an explicit 'no files changed' statement."
+                )
+            verdicts = _extract_verdicts(text)
+            if len(verdicts) != 1 or not verdicts[0].startswith("FAIL -- ") or not verdicts[0][8:].strip():
+                errors.append(
+                    "Non-interactive Impact Report requires exactly one 'VERDICT: FAIL -- <reason>' line."
+                )
+            return errors, warnings
         if READONLY_NO_CHANGE_RE.search(text):
             return [], []
         errors.append(
@@ -64,17 +90,7 @@ def check_report(text: str) -> tuple[list[str], list[str]]:
         if h not in sections:
             errors.append(f"Missing required heading: ## {h}")
 
-    verdicts: list[str] = []
-    in_fence = False
-    for ln in text.splitlines():
-        if ln.lstrip().startswith(("```", "~~~")):
-            in_fence = not in_fence
-            continue
-        if in_fence:
-            continue
-        m = VERDICT_LINE_RE.match(ln.strip())
-        if m:
-            verdicts.append(m.group(1))
+    verdicts = _extract_verdicts(text)
 
     if len(verdicts) == 0:
         errors.append("Missing VERDICT line (expected 'VERDICT: PASS' or 'VERDICT: FAIL -- <reason>').")

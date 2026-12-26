@@ -533,6 +533,116 @@ class CliGateTests(unittest.TestCase):
             res = _run_gate(["--path", str(repo), "--security-strict"])
             self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
 
+    def test_v031_a1_git_mv_out_of_scope(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            repo = _init_repo(Path(td))
+            (repo / "other").mkdir()
+            (repo / "ok").mkdir()
+            (repo / "other" / "b.py").write_text("x = 1\n", encoding="utf-8")
+            _git(["add", "other/b.py"], repo)
+            _git(["commit", "-m", "add b"], repo)
+            _git(["mv", "other/b.py", "ok/b.py"], repo)
+            res = _run_gate(["--path", str(repo), "--allowed-paths", "ok/*"])
+            self.assertEqual(res.returncode, 1, res.stdout)
+            self.assertIn("other/b.py", res.stdout)
+
+    def test_v031_a2_committed_rename_base_out_of_scope(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            repo = _init_repo(Path(td))
+            (repo / "other").mkdir()
+            (repo / "ok").mkdir()
+            (repo / "other" / "b.py").write_text("x = 1\n", encoding="utf-8")
+            _git(["add", "other/b.py"], repo)
+            _git(["commit", "-m", "add b"], repo)
+            _git(["mv", "other/b.py", "ok/b.py"], repo)
+            _git(["commit", "-m", "move b"], repo)
+            res = _run_gate(["--path", str(repo), "--base", "HEAD~1", "--allowed-paths", "ok/*"])
+            self.assertEqual(res.returncode, 1, res.stdout)
+            self.assertIn("other/b.py", res.stdout)
+
+    def test_v031_a3_mark_start_then_commit_out_of_scope(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            repo = _init_repo(Path(td))
+            (repo / "other").mkdir()
+            (repo / "other" / "b.py").write_text("x = 1\n", encoding="utf-8")
+            _git(["add", "other/b.py"], repo)
+            _git(["commit", "-m", "add b"], repo)
+            self.assertEqual(_run_gate(["--path", str(repo), "--mark-start"]).returncode, 0)
+            (repo / "other" / "b.py").write_text("x = 2\n", encoding="utf-8")
+            _git(["add", "other/b.py"], repo)
+            _git(["commit", "-m", "edit b"], repo)
+            res = _run_gate(["--path", str(repo), "--allowed-paths", "ok/*"])
+            self.assertEqual(res.returncode, 1, res.stdout)
+            self.assertIn("other/b.py", res.stdout)
+
+    def test_v031_a4_mark_start_then_commit_secret(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            repo = _init_repo(Path(td))
+            (repo / "ok").mkdir()
+            self.assertEqual(_run_gate(["--path", str(repo), "--mark-start"]).returncode, 0)
+            (repo / "ok" / "a.py").write_text(f'KEY = "{FAKE_AWS}"\n', encoding="utf-8")
+            _git(["add", "ok/a.py"], repo)
+            _git(["commit", "-m", "add secret"], repo)
+            res = _run_gate(["--path", str(repo)])
+            self.assertEqual(res.returncode, 1, res.stdout)
+            self.assertIn("AWS Access Key", res.stdout)
+
+    def test_v031_a5_mark_verified_then_commit_is_stale(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            repo = _init_repo(Path(td))
+            (repo / "other").mkdir()
+            (repo / "other" / "b.py").write_text("x = 1\n", encoding="utf-8")
+            _git(["add", "other/b.py"], repo)
+            _git(["commit", "-m", "add b"], repo)
+            self.assertEqual(_run_gate(["--path", str(repo), "--mark-verified"]).returncode, 0)
+            (repo / "other" / "b.py").write_text("x = 2\n", encoding="utf-8")
+            _git(["add", "other/b.py"], repo)
+            _git(["commit", "-m", "edit b"], repo)
+            res = _run_gate(["--path", str(repo), "--check-fresh"])
+            self.assertEqual(res.returncode, 1, res.stdout)
+            self.assertIn("other/b.py", res.stdout)
+
+    def test_v031_a6_exact_bracket_path_allowed(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            repo = _init_repo(Path(td))
+            p = repo / "app" / "[id]"
+            p.mkdir(parents=True)
+            (p / "page.tsx").write_text("export default function Page() { return null; }\n", encoding="utf-8")
+            res = _run_gate(["--path", str(repo), "--allowed-paths", "app/[id]/page.tsx"])
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+
+    def test_v032_hook_mode_check_fresh_catches_committed_edits_and_keeps_verified_fresh(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            repo = _init_repo(Path(td))
+            # Neither snapshot + clean tree -> passes (read-only turn)
+            r0 = _run_gate(["--path", str(repo), "--hook-mode", "--check-fresh"], stdin_data="{}")
+            self.assertEqual(r0.returncode, 0, r0.stderr)
+
+            # Verified edit committed unchanged -> stays fresh (exit 0)
+            (repo / "app.py").write_text("print('v2')\n", encoding="utf-8")
+            self.assertEqual(_run_gate(["--path", str(repo), "--mark-verified"]).returncode, 0)
+            _git(["add", "app.py"], repo)
+            _git(["commit", "-m", "v2"], repo)
+            r1 = _run_gate(["--path", str(repo), "--hook-mode", "--check-fresh"], stdin_data="{}")
+            self.assertEqual(r1.returncode, 0, r1.stderr)
+
+            # Unverified edit committed after --mark-verified -> blocked (exit 2)
+            (repo / "app.py").write_text("print('v3')\n", encoding="utf-8")
+            _git(["add", "app.py"], repo)
+            _git(["commit", "-m", "v3"], repo)
+            r2 = _run_gate(["--path", str(repo), "--hook-mode", "--check-fresh"], stdin_data="{}")
+            self.assertEqual(r2.returncode, 2, r2.stderr)
+            self.assertIn("app.py", r2.stderr)
+
+        with tempfile.TemporaryDirectory() as td2:
+            repo2 = _init_repo(Path(td2))
+            self.assertEqual(_run_gate(["--path", str(repo2), "--mark-start"]).returncode, 0)
+            (repo2 / "app.py").write_text("print('unverified')\n", encoding="utf-8")
+            _git(["add", "app.py"], repo2)
+            _git(["commit", "-m", "unverified"], repo2)
+            r3 = _run_gate(["--path", str(repo2), "--hook-mode", "--check-fresh"], stdin_data="{}")
+            self.assertEqual(r3.returncode, 2, r3.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -97,8 +97,11 @@ python scripts/verify_gate.py
 - **`--mark-start` flow:** Run `python scripts/verify_gate.py --mark-start` at
   task/session start (e.g., `SessionStart` hook). Pre-existing dirty files
   unchanged since that snapshot are ignored by scope, secret, and freshness
-  checks. On a clean tree, `--hook-mode --check-fresh` passes automatically so
-  read-only turns are never blocked.
+  checks, while commits created, merged, or pulled after `--mark-start` are
+  checked (and reported as out of scope if outside `--allowed-paths`). On a
+  clean tree with no commits since the verify/start snapshot,
+  `--hook-mode --check-fresh` passes automatically so read-only turns are never
+  blocked.
 - **`.codecraft-ignore`:** Repo-root file with one `fnmatch` glob per line
   (`#` comments and blank lines ignored), e.g. `tests/fixtures/**`.
 - **Inline suppression:** Add `# codecraft:ignore` (or `// codecraft:ignore`)
@@ -107,10 +110,12 @@ python scripts/verify_gate.py
   `python scripts/verify_gate.py --write-baseline` after reviewing existing
   findings. The file stores `{"findings": [{"file", "label", "line_hash"}]}`
   and should be committed for code review.
-- **`--allowed-paths`:** Space-separated `fnmatch` globs (e.g.
-  `--allowed-paths "src/**" "tests/**"`). Note that in Python `fnmatch`, `*`
-  crosses `/`, so `src/*` also matches `src/a/b.py`. Works in both local mode
-  and `--base` (CI) mode.
+- **`--allowed-paths`:** Space-separated `fnmatch` globs or exact file paths (e.g.
+  `--allowed-paths "src/a.py" "tests/test_a.py"`). Exact string matches are
+  checked before `fnmatch`. Note that in Python `fnmatch`, `*` crosses `/`,
+  so `src/*` also matches `src/a/b.py`. Works in both local mode and `--base`
+  (CI) mode. Without `--mark-start` or `--base`, local mode does not see
+  committed changes.
 
 ## 6. Token Economy
 

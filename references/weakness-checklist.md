@@ -30,6 +30,8 @@ Run before writing any code.
 
 ### Scope and risk
 - [ ] Write scope is defined; files outside it will not be touched
+- [ ] Dependents found (symbol + string search) and Impact Report emitted;
+      approval obtained before widening scope (`references/impact-analysis.md`)
 - [ ] Planning judgment emitted (`direct` / `compact` / `deep` / `replan`)
 - [ ] Destructive operations (delete, overwrite, `git reset --hard`,
       `curl | sh`) are identified and will be confirmed, not assumed
@@ -87,8 +89,10 @@ Run before reporting any task as done.
 - [ ] Relevant tests were executed *after* the last edit -- not before
 - [ ] Lint and type checks ran where configured
 - [ ] The final diff was inspected for unintended changes
-- [ ] A regression check covered previously working functionality that
-      could be affected
+- [ ] A regression check covered previously working functionality and every
+      listed dependent from the Impact Report
+- [ ] Every approved `must change` dependent item is updated and verified
+      (no `VERDICT: PASS` while any is missing or failing)
 - [ ] Tests exercise failure paths, not only basic functionality
 - [ ] Code does not merely pass supplied tests while missing the broader
       problem -- overfitting check

@@ -36,6 +36,7 @@ Three independent axes. Effort profile (`eco` / `balanced` / `deep`) is unchange
 - Security, data-loss, or irreversible-action warnings
 - Confirmations for destructive operations
 - Clarification questions (one sentence for the gap, 2-3 options)
+- Impact Reports and approval questions
 - Planning policy record fields
 
 ### Auto-suspend, then resume

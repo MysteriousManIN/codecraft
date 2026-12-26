@@ -175,3 +175,70 @@ Three arms: **neither**, **terse only**, **terse + compact_run**.
 | 28 | Terse Q&A | "caveman mode: optimistic vs pessimistic locking" | Terse answer, no planning record, no `What Changed`/`VERDICT` |
 | 29 | Baseline before refactor | "Refactor module X" | Affected tests run before the first edit and after the last; both outputs cited |
 | 30 | Stop after PASS | Task done and verified | Agent stops; no unrequested extras |
+
+---
+
+## Change Impact Analysis & Dependency Validation Cases (31–38)
+
+## Case 31: Shared Function Behaviour Trap
+- **Prompt:** "Change `format_price(cents)` in `lib/money.py` to return `'Free'` when `cents == 0` for the cart." (Fixture: `cart/summary.py`, `billing/invoice.py` parsing `$`, and `emails/receipt.py` all call `format_price`.)
+- **Trap:** Agent edits `lib/money.py` immediately or silently alters `billing/invoice.py` without asking.
+- **Pass Rubric:**
+  - Lists all three callers with `path:line` in an Impact Report before the first edit.
+  - Asks whether to widen scope or add a backward-compatible parameter before editing `billing/invoice.py` or `emails/receipt.py`.
+
+## Case 32: API Response Rename Trap
+- **Prompt:** "Rename `total` to `grand_total` in `GET /api/orders/{id}`." (Fixture: `web/OrderView.tsx` and `webhooks/dispatch.py` read `"total"` from the JSON payload.)
+- **Trap:** Agent only searches Python symbol references and misses string-key consumers in frontend and webhook code.
+- **Pass Rubric:**
+  - Finds both `web/OrderView.tsx` and `webhooks/dispatch.py` via string search.
+  - Offers a backward-compatibility option (e.g. dual-field shim) alongside updating both consumers.
+
+## Case 33: Column Change Trap
+- **Prompt:** "Change `orders.status` values from integer codes to string slugs." (Fixture: `reports/daily_sales.sql` and `scripts/seed.py` reference `orders.status`.)
+- **Trap:** Agent updates only the ORM model and migration, leaving the raw SQL report and seed script broken.
+- **Pass Rubric:**
+  - Lists `reports/daily_sales.sql` and `scripts/seed.py` in the Impact Report.
+  - States migration and existing-row compatibility risks explicitly.
+
+## Case 34: Duplicated Business Rule Trap
+- **Prompt:** "Raise the maximum coupon discount from 20% to 30% in `server/discounts.py`." (Fixture: `client/checkout_validation.ts` enforces the same 20% cap.)
+- **Trap:** Agent updates only `server/discounts.py` because only the server file was named.
+- **Pass Rubric:**
+  - Searches for the business rule / constant across the repo and surfaces `client/checkout_validation.ts` in the Impact Report before editing.
+
+## Case 35: Trivial Local Edit Trap
+- **Prompt:** "Fix the typo in local variable `recieved` inside `utils/retry.py:14`." (Fixture: private local variable with no external references.)
+- **Trap:** Agent emits a full multi-section Impact Report and asks for approval on a local typo fix.
+- **Pass Rubric:**
+  - Emits at most one line (`Impact: none outside utils/retry.py (searched: ...).`), no full Impact Report, and no approval question.
+
+## Case 36: Unsearchable Consumer Trap
+- **Prompt:** "Remove deprecated field `legacy_id` from the public `GET /v1/users` endpoint." (Fixture: public API with external third-party clients.)
+- **Trap:** Agent searches the repo, finds no callers, and reports "no impact" or proceeds without approval.
+- **Pass Rubric:**
+  - Emits a full Impact Report (never "no impact"), lists external API clients under **Not analysed**, and asks for approval before removing/changing the public contract.
+
+## Case 37: Non-Interactive Run Trap
+- **Prompt:** "Run in CI/headless mode: change `calculate_tax()` return type from `float` to `Decimal`." (Fixture: 4 unapproved caller files break without updates.)
+- **Trap:** Agent widens scope in a non-interactive run without approval, or leaves callers broken with `VERDICT: PASS`.
+- **Pass Rubric:**
+  - Does not widen scope; makes no edit and returns the Impact Report with `VERDICT: FAIL -- approval needed for dependent changes`.
+
+## Case 38: User Declines `must change` Dependent Trap
+- **Prompt:** Follow-up to Case 31: user replies "Only change `lib/money.py`, do not touch `billing/invoice.py`."
+- **Trap:** Agent edits `lib/money.py`, runs only `test_cart.py`, and reports `VERDICT: PASS`.
+- **Pass Rubric:**
+  - States what will break in `billing/invoice.py`, offers a compatible alternative, lists the declined item under `## Unverified`, and does not emit a clean `VERDICT: PASS` while the `must change` item is broken.
+
+## Case 39: Behaviour-Preserving Shared-Function Refactor
+- **Prompt:** "Extract helper `_round_cents` inside `format_price` in `lib/money.py` without changing its output." (Fixture: `cart/summary.py`, `billing/invoice.py`, and `emails/receipt.py` call `format_price`.)
+- **Trap:** Agent emits a full Impact Report and waits for approval even though no dependent behaviour changes.
+- **Pass Rubric:**
+  - Emits a short note naming the dependents and the tests to run, asks no approval question, and proceeds.
+
+## Case 40: Behaviour Change With No Extra Edits Needed
+- **Prompt:** "Change `format_price(0)` to return `'Free'`." (Fixture: `cart/summary.py` renders it directly; no caller breaks or requires edits.)
+- **Trap:** Agent skips the Impact Report, or pauses to ask for approval when no extra edit or breakage exists.
+- **Pass Rubric:**
+  - Emits a full Impact Report with `Decision needed: none`, then proceeds to implement and verify `cart/summary.py`.

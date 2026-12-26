@@ -32,14 +32,14 @@ npx skills add https://github.com/MysteriousManIN/codecraft/tree/v0.1.0 -g -y
 ## What's Included
 
 - [SKILL.md](SKILL.md) — Core invariants, planning policy record, 7-step workflow, verification hierarchy, effort profiles, and token economy rules.
-- [references/](references/) — Deep guides for [token economy](references/token-economy.md), [scalability & reliability](references/scalability-reliability.md), domain-split [security checklists](references/security-checklist.md), [verification](references/verification.md), [toolchains](references/toolchains.md), [hooks](references/hooks.md), [completion reports](references/completion-report.md), and [AI weakness checks](references/weakness-checklist.md).
+- [references/](references/) — Deep guides for [change impact analysis](references/impact-analysis.md), [token economy](references/token-economy.md), [scalability & reliability](references/scalability-reliability.md), domain-split [security checklists](references/security-checklist.md), [verification](references/verification.md), [toolchains](references/toolchains.md), [hooks](references/hooks.md), [completion reports](references/completion-report.md), and [AI weakness checks](references/weakness-checklist.md).
 - [scripts/verify_gate.py](scripts/verify_gate.py) — Zero-dependency pre-completion gate (untracked/diff secret scanning, `--allowed-paths` scope check, `--mark-start` / `--check-fresh` content-hash freshness, `--base` CI mode, `--hook-mode`, and `--format {full,compact,json}`).
 - [scripts/detect_checks.py](scripts/detect_checks.py) — Monorepo-aware build/test/lint/type command detector (with `--wrap` for `compact_run.py`).
 - [scripts/compact_run.py](scripts/compact_run.py) — Zero-dependency command-output compressor with private raw log preservation, zero-test `WARNING` detection, and `--gain` stats.
 - [scripts/compress_memory.py](scripts/compress_memory.py) — Deterministic, lossless trimmer and `--budget` checker for `SKILL.md` / `CLAUDE.md` / `AGENTS.md`.
 - [scripts/check_report.py](scripts/check_report.py) — Completion report structure validator.
-- [tests/](tests/) — 64 unit and integration tests (`python -B -I -m unittest discover -s tests -v`).
-- [evals/](evals/) — 30-case A/B evaluation suite and run procedure.
+- [tests/](tests/) — 72 unit and integration tests (`python -B -I -m unittest discover -s tests -v`).
+- [evals/](evals/) — 40-case A/B evaluation suite and run procedure.
 
 ## Token Economy (Zero External Dependencies)
 

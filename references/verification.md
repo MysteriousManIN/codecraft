@@ -104,10 +104,10 @@ identify the root cause before proceeding.
 
 After any fix or change:
 
-- Identify what previously worked that could break (callers, dependents,
-  behavior the change touches).
-- Run the checks covering those areas.
-- Inspect the final diff: only intended files changed, no unrelated
+- Verify the changed code **and every listed dependent** from the Impact Report
+  (see `references/impact-analysis.md`) — callers, data, contracts, workflows.
+- Run the checks covering those areas after the last edit.
+- Inspect the final diff: only approved/intended files changed, no unrelated
   edits rode along.
 
 ## Stale evidence example

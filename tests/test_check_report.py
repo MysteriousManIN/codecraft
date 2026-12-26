@@ -93,6 +93,25 @@ class CheckReportTests(unittest.TestCase):
         errs_fail, _ = crp.check_report(valid_fail)
         self.assertEqual(errs_fail, [], errs_fail)
 
+    def test_impact_report_non_interactive_fail_accepted_and_pass_rejected(self):
+        impact_fail = (
+            "## Impact Report\n"
+            "**Changing:** `calculate_tax()` return type\n"
+            "**Decision needed:** Approval needed.\n"
+            "No files were changed.\n"
+            "VERDICT: FAIL -- approval needed for dependent changes\n"
+        )
+        errs, warns = crp.check_report(impact_fail)
+        self.assertEqual(errs, [], errs)
+        self.assertEqual(warns, [], warns)
+
+        impact_pass = impact_fail.replace(
+            "VERDICT: FAIL -- approval needed for dependent changes",
+            "VERDICT: PASS",
+        )
+        errs_pass, _ = crp.check_report(impact_pass)
+        self.assertNotEqual(errs_pass, [])
+
     def test_cli_exit_codes(self):
         with tempfile.TemporaryDirectory() as td:
             p = Path(td) / "report.md"

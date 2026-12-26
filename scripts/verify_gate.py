@@ -397,7 +397,10 @@ def _dirty_file_hashes(repo_root: Path) -> dict[str, str]:
         rel = entry[3:]
         if "R" in status_xy or "C" in status_xy:
             if i < len(tokens):
+                old_rel = tokens[i]
                 i += 1
+                if "R" in status_xy and old_rel != ".codecraft-verified.json":
+                    hashes[old_rel] = "<deleted>"
         if rel == ".codecraft-verified.json":
             continue
         digest = _sha256_file(repo_root / rel)
@@ -410,25 +413,65 @@ def _get_head_sha(repo_root: Path) -> str:
     return res.stdout.strip() if res.returncode == 0 else "<unborn>"
 
 
-def mark_start(repo_root: Path, dirty_hashes: dict[str, str] | None = None) -> Path:
-    hashes = dirty_hashes if dirty_hashes is not None else _dirty_file_hashes(repo_root)
-    spath = start_path(repo_root)
-    spath.write_text(json.dumps(hashes, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    return spath
+def _committed_files_since(repo_root: Path, base_head: str) -> list[str]:
+    cur_head = _get_head_sha(repo_root)
+    if cur_head == "<unborn>" or base_head == cur_head:
+        return []
+    diff_base = EMPTY_TREE_SHA if base_head == "<unborn>" else base_head
+    res = run_git(["diff", "--name-only", "--no-renames", "-z", f"{diff_base}..HEAD"], repo_root)
+    if res.returncode != 0:
+        return []
+    return sorted(filter(None, res.stdout.split("\0")))
 
 
-def changed_since_start(repo_root: Path, dirty_hashes: dict[str, str]) -> set[str] | None:
+def _has_commits_since_snapshot(repo_root: Path) -> bool:
+    mfile = marker_path(repo_root)
+    if mfile.exists():
+        try:
+            snap = json.loads(mfile.read_text(encoding="utf-8"))
+            if isinstance(snap, dict) and isinstance(snap.get("head"), str):
+                return bool(_committed_files_since(repo_root, snap["head"]))
+        except (ValueError, OSError):
+            return True
+        return False
+    start_snap = _read_start_snapshot(repo_root)
+    if start_snap is not None and start_snap[0] is not None:
+        return bool(_committed_files_since(repo_root, start_snap[0]))
+    return False
+
+
+def _read_start_snapshot(repo_root: Path) -> tuple[str | None, dict[str, str]] | None:
     spath = start_path(repo_root)
     if not spath.is_file():
         return None
     try:
-        base = json.loads(spath.read_text(encoding="utf-8"))
-        if not isinstance(base, dict):
+        data = json.loads(spath.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
             return None
     except (OSError, ValueError):
         return None
+    if isinstance(data.get("files"), dict) and isinstance(data.get("head"), str):
+        return data["head"], data["files"]
+    return None, data
+
+
+def mark_start(repo_root: Path, dirty_hashes: dict[str, str] | None = None) -> Path:
+    hashes = dirty_hashes if dirty_hashes is not None else _dirty_file_hashes(repo_root)
+    snapshot = {"head": _get_head_sha(repo_root), "files": hashes}
+    spath = start_path(repo_root)
+    spath.write_text(json.dumps(snapshot, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return spath
+
+
+def changed_since_start(repo_root: Path, dirty_hashes: dict[str, str]) -> set[str] | None:
+    parsed = _read_start_snapshot(repo_root)
+    if parsed is None:
+        return None
+    s_head, base = parsed
     changed = {r for r, h in dirty_hashes.items() if base.get(r) != h}
     changed |= {r for r in base if r not in dirty_hashes}
+    if s_head is not None:
+        changed.update(_committed_files_since(repo_root, s_head))
     return changed
 
 
@@ -473,6 +516,9 @@ def check_freshness(
             stale_msgs.append(f"Modified after last verification: {rel}")
 
     new_candidates = set(current_files) - set(recorded_files)
+    rec_head = snapshot.get("head")
+    if isinstance(rec_head, str):
+        new_candidates |= set(_committed_files_since(repo_root, rec_head)) - set(recorded_files)
     if since_start is not None:
         new_candidates &= since_start
     for rel in sorted(new_candidates):
@@ -484,7 +530,7 @@ def check_freshness(
 
 
 def changed_files_vs_base(repo_root: Path, base: str) -> list[str]:
-    res = run_git(["diff", "--name-only", "-z", f"{base}...HEAD"], repo_root)
+    res = run_git(["diff", "--name-only", "--no-renames", "-z", f"{base}...HEAD"], repo_root)
     return sorted(filter(None, res.stdout.split("\0")))
 
 
@@ -506,7 +552,7 @@ def check_scope(
     violations: list[str] = []
     for rel in changed:
         norm = rel.replace("\\", "/")
-        if not any(fnmatch.fnmatch(norm, pat) for pat in allowed_patterns):
+        if not any(norm == pat or fnmatch.fnmatch(norm, pat) for pat in allowed_patterns):
             violations.append(f"Out-of-scope file modified: {rel}")
     return violations
 
@@ -670,7 +716,12 @@ def main() -> int:
             else:
                 staged = run_git([*DIFF_ARGS, "--cached"], repo_root).stdout
             untracked = untracked_as_diff(repo_root, only_files=since_start)
-            full_diff = "\n".join(part for part in (unstaged, staged, untracked) if part)
+            committed_diff = ""
+            start_snap = _read_start_snapshot(repo_root)
+            if start_snap is not None and start_snap[0] is not None and head_sha != "<unborn>" and start_snap[0] != head_sha:
+                diff_base = EMPTY_TREE_SHA if start_snap[0] == "<unborn>" else start_snap[0]
+                committed_diff = run_git([*DIFF_ARGS, f"{diff_base}..HEAD"], repo_root).stdout
+            full_diff = "\n".join(part for part in (unstaged, staged, untracked, committed_diff) if part)
 
         ignore_globs = load_ignore_globs(repo_root)
         baseline = set() if args.write_baseline else load_baseline(repo_root)
@@ -707,7 +758,7 @@ def main() -> int:
             )
 
         if args.check_fresh:
-            if args.hook_mode and not dirty_hashes:
+            if args.hook_mode and not dirty_hashes and not _has_commits_since_snapshot(repo_root):
                 pass
             else:
                 fresh, stale_msgs = check_freshness(

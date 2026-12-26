@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.3.2 — 2026-12-26
+
+- **Change Impact Analysis & Dependency Validation (`references/impact-analysis.md`, `SKILL.md`):**
+  - Extend Invariant 2 and Workflow Step 3 (`Impact & Plan`) to require a read-only dependency scan (symbol + string search) before widening scope, keeping `SKILL.md` within the 9,500B budget (`9490B`).
+  - Add ordered 3-tier scaling: one-line `none` only when there are no in-repo dependents and no public/external contract or stored data changes; short note when dependents are unaffected; full Impact Report (listing unsearchable consumers under `Not analysed`) for behaviour, public/external contract, schema, stored data, auth, or business-rule changes.
+  - Add unified approval rules (require approval for changes beyond the request, broken dependents, public contracts with unsearchable consumers, or irreversible steps; non-interactive `VERDICT: FAIL -- approval needed for dependent changes` with `"No files were changed."`; declined `must change` handling) and a worked example.
+  - Exempt Impact Reports and approval questions from terse shortening in `references/token-economy.md`.
+- **Verification Gate (`scripts/verify_gate.py`, `references/hooks.md`):**
+  - Record old paths as `<deleted>` on git renames (`R`) in `_dirty_file_hashes` (not copies `C`), and pass `--no-renames` in `changed_files_vs_base` so out-of-scope renames are caught in both local and `--base` modes.
+  - Store `HEAD` in `--mark-start` snapshots (backward-compatible with flat snapshots and `<unborn>` `HEAD`) so committed edits, merges/pulls, and secrets after `--mark-start` are caught by scope and secret scans.
+  - Include commits since the `--mark-verified` snapshot `head` in `check_freshness` without falsely flagging already-verified unchanged content; only skip `--hook-mode --check-fresh` on a clean tree when there are also no commits since the verify/start snapshot `head` (keeping read-only turns with no snapshots passing).
+  - Match exact `--allowed-paths` strings before falling back to `fnmatch` (fixes Next.js-style `[id]` paths).
+  - Document local-mode commit visibility, exact-path `--allowed-paths`, and post-`--mark-start` merges/pulls in `references/hooks.md`.
+- **Report Checker, Checklists & Docs (`scripts/check_report.py`, `references/*`):**
+  - Accept non-interactive Impact Reports (`## Impact Report` + explicit `"No files were changed."` + `VERDICT: FAIL -- <reason>`, with no completion headings) and reject `VERDICT: PASS` on that form.
+  - Update `references/verification.md` Regression check to verify every listed dependent from the Impact Report.
+  - Update `references/completion-report.md` for impact closure (approved dependent attribution in `What Changed`, per-dependent checks in `Evidence`, declined/unanalysed items in `Unverified`, no `VERDICT: PASS` while an approved `must change` item is missing/failing) and align trivial-task guidance with `check_report.py`.
+  - Update `references/weakness-checklist.md` (Sections A and C).
+- **Evals & Tests (`evals/cases.md`, `tests/*`):**
+  - Add eval Cases 31–40 to `evals/cases.md` and update `evals/run_eval.md` and `README.md`.
+  - Add 8 regression tests (`A1`–`A6`, `C2`, and `--hook-mode --check-fresh` commit freshness) across `tests/test_verify_gate.py` and `tests/test_check_report.py` (72 tests total).
+
 ## 0.2.0 — 2026-12-14
 
 - **Token Economy (`references/token-economy.md`, `SKILL.md`):**

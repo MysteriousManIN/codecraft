@@ -1,13 +1,13 @@
 ---
 name: codecraft
-version: 0.2.0
+version: 0.3.2
 description: >
   Use when implementing, fixing bugs, refactoring, migrating, optimizing
   performance/scale, or reviewing a code change or PR in a repository where
   correctness must be verified. Enforces understanding before coding, scoped
-  edits, simplest correct solutions, secure defaults, NFR-aware design,
-  evidence-backed completion, and honest reporting. Honors terse/caveman
-  output requests and token-budget constraints.
+  edits, impact analysis, dependency validation, simplest correct solutions,
+  secure defaults, NFR-aware design, evidence-backed completion, and honest
+  reporting. Honors terse/caveman output requests and token-budget constraints.
   DO NOT TRIGGER when: conceptual Q&A, documentation-only summaries, or
   non-code tasks.
 ---
@@ -28,9 +28,11 @@ check.
    volume, consistency). Ask concise clarification questions only when missing
    information materially affects implementation -- never invent critical
    requirements, never ask what the code or conversation already answers.
-2. **Read before edit; stay in scope.** Read the target file, its tests, and
-   its callers before changing them. Never act on assumed file state. Touch
-   only what the task requires; no unrelated changes, no scope creep.
+2. **Read before edit; impact before edit; stay in scope.** Read target, tests,
+   and callers before editing; never act on assumed state. Find dependents
+   (callers, data, contracts, workflows). Wait for approval if a change beyond
+   the request, broken dependent, or irreversible step is needed
+   (`references/impact-analysis.md`). Touch only approved files.
 3. **Choose the simplest correct solution.** Avoid over-engineering,
    premature abstraction, and unnecessary dependencies or patterns. Reuse
    existing project infrastructure. Stated scale or reliability targets are
@@ -76,14 +78,12 @@ verification_depth: affected
 nfr: [qps=..., p99=..., data=..., consistency=...]  # required for deep
 ```
 
-- `direct` -- trivial, localized change. No ceremony needed.
+- `direct` -- trivial, localized change. No ceremony.
 - `compact` -- dependent changes, moderate uncertainty.
 - `deep` -- architecture, security, migration, high-load, or broad blast radius (include capacity/cost estimate).
-- `replan` -- evidence invalidated assumptions, scope grew, or repeated
-  failure forces a new approach.
+- `replan` -- evidence invalidated assumptions, scope grew, or repeated failure forces a new approach.
 
-No universal ceremony: a one-line fix in one file is `direct`. A
-trivial-looking change with huge fanout is `deep`.
+No universal ceremony: a one-line local fix is `direct`; a small change with huge fanout is `deep`.
 
 ---
 
@@ -93,8 +93,9 @@ trivial-looking change with huge fanout is `deep`.
    system behavior, constraints, and NFRs.
 2. **Question** -- Ask why the feature is needed, why an approach is
    proposed, and whether a simpler solution exists.
-3. **Plan** -- Determine the smallest complete implementation; identify
-   risks, edge cases, and rollout/migration safety.
+3. **Impact & Plan** -- Scan dependents (symbol + string) and report impact
+   before widening scope (`references/impact-analysis.md`). Determine the
+   smallest complete implementation, risks, edge cases, and migration safety.
 4. **Implement** -- Make focused, consistent, maintainable changes without
    unrelated modifications. For bug fixes, follow the Reproducer recipe in
    `references/verification.md` (failing test first, then minimal fix). For
@@ -127,8 +128,7 @@ See `references/verification.md` for the full table, escalation path (including
 
 Every verification ends with `VERDICT: PASS` or
 `VERDICT: FAIL -- [reason]` with failing output. A `PASS` is **stale** if
-any relevant file changed after the run; if a check cannot run, list it
-under `## Unverified`.
+any relevant file changed after the run; list unrun checks under `## Unverified`.
 
 ---
 
@@ -164,23 +164,22 @@ Details: `references/token-economy.md`.
 
 ## OUTPUT FORMAT
 
-Follow the completion report template in `references/completion-report.md`
+Use the completion report template in `references/completion-report.md`
 (`What Changed`, `Evidence`, `Why`, `Unverified`). Read-only work (review,
-plan, explanation) uses the short form in `references/completion-report.md`
-with no `What Changed` or `Evidence` sections.
+plan, explanation) uses its short form without `What Changed` or `Evidence`.
 
 ---
 
 ## WORKSPACE, CONTEXT & DELEGATION
 
 - **Economical reading:** see TOKEN ECONOMY.
-- **Git hygiene:** Never revert or overwrite pre-existing uncommitted user
-  changes. Inspect `git diff --stat` before reporting done. Never
-  force-push, hard-reset, or amend without explicit user approval.
+- **Git hygiene:** Never revert/overwrite pre-existing user changes. Check
+  `git diff --stat` before reporting done. Never force-push, hard-reset, or
+  amend without explicit approval.
 - **Subagents & parallel work:** Use read-only subagents for broad
-  codebase exploration. Keep edits single-owner or isolated per branch/worktree,
-  and run final verification after merging. Subagents return <=30-line reports:
-  `path:line - fact`, no file dumps.
+  exploration. Keep edits single-owner or isolated per branch/worktree;
+  verify after merging. Subagents return <=30-line reports (`path:line - fact`,
+  no file dumps).
 
 ---
 
@@ -191,12 +190,13 @@ Load as needed (`scripts/` paths are relative to the skill dir; use absolute pat
 | Reference | Load when |
 |---|---|
 | `references/weakness-checklist.md` | auditing work against known AI failure modes |
+| `references/impact-analysis.md` | scanning dependents, reporting impact, or getting scope approval |
 | `references/security-checklist.md` | index & gates for auth, APIs, data, payments, infra (`references/security/*.md`) |
-| `references/scalability-reliability.md` | touching hot paths, queues, caches, DB schema/migrations, or external calls |
-| `references/verification.md` | choosing validators, escalation depth, monorepo runs, or a reproducer |
-| `references/toolchains.md` | mapping project marker files to build/test/lint/type commands |
-| `references/completion-report.md` | writing the final completion report or read-only summary |
-| `references/hooks.md` | setting up mechanical pre-completion, Stop, or CI hooks |
+| `references/scalability-reliability.md` | touching hot paths, queues, caches, DB schema, or external calls |
+| `references/verification.md` | choosing validators, escalation depth, monorepos, or a reproducer |
+| `references/toolchains.md` | mapping project markers to build/test/lint/type commands |
+| `references/completion-report.md` | writing the completion report or read-only summary |
+| `references/hooks.md` | setting up pre-completion, Stop, or CI hooks |
 | `references/token-economy.md` | `terse` is not `off`, or output is large |
 | `scripts/verify_gate.py` | running automated diff, scope, secret, and staleness checks |
 | `scripts/detect_checks.py` | detecting build/test/lint/type commands for the current repo |
