@@ -31,16 +31,16 @@ npx skills add https://github.com/MysteriousManIN/codecraft/tree/v0.1.0 -g -y
 
 ## What's Included
 
-- [SKILL.md](SKILL.md) — Core invariants, planning policy record, 7-step workflow, verification hierarchy, effort profiles, and token economy rules.
-- [references/](references/) — Deep guides for [change impact analysis](references/impact-analysis.md), [token economy](references/token-economy.md), [scalability & reliability](references/scalability-reliability.md), domain-split [security checklists](references/security-checklist.md), [verification](references/verification.md), [toolchains](references/toolchains.md), [hooks](references/hooks.md), [completion reports](references/completion-report.md), and [AI weakness checks](references/weakness-checklist.md).
-- [scripts/verify_gate.py](scripts/verify_gate.py) — Zero-dependency pre-completion gate (untracked/diff secret scanning, `--allowed-paths` scope check, `--mark-start` / `--check-fresh` content-hash freshness, `--base` CI mode, `--hook-mode`, and `--format {full,compact,json}`).
-- [scripts/detect_checks.py](scripts/detect_checks.py) — Monorepo-aware build/test/lint/type command detector (with `--wrap` for `compact_run.py`).
-- [scripts/compact_run.py](scripts/compact_run.py) — Zero-dependency command-output compressor with private raw log preservation, zero-test `WARNING` detection, and `--gain` stats.
-- [scripts/compress_memory.py](scripts/compress_memory.py) — Deterministic, lossless trimmer and `--budget` checker for `SKILL.md` / `CLAUDE.md` / `AGENTS.md`.
-- [scripts/check_report.py](scripts/check_report.py) — Completion report structure validator.
+- [SKILL.md](skills/codecraft/SKILL.md) — Core invariants, planning policy record, 7-step workflow, verification hierarchy, effort profiles, and token economy rules.
+- [references/](skills/codecraft/references/) — Deep guides for [change impact analysis](skills/codecraft/references/impact-analysis.md), [token economy](skills/codecraft/references/token-economy.md), [scalability & reliability](skills/codecraft/references/scalability-reliability.md), domain-split [security checklists](skills/codecraft/references/security-checklist.md), [verification](skills/codecraft/references/verification.md), [toolchains](skills/codecraft/references/toolchains.md), [hooks](skills/codecraft/references/hooks.md), [completion reports](skills/codecraft/references/completion-report.md), and [AI weakness checks](skills/codecraft/references/weakness-checklist.md).
+- [scripts/verify_gate.py](skills/codecraft/scripts/verify_gate.py) — Zero-dependency pre-completion gate (untracked/diff secret scanning, `--allowed-paths` scope check, `--mark-start` / `--check-fresh` content-hash freshness, `--base` CI mode, `--hook-mode`, and `--format {full,compact,json}`).
+- [scripts/detect_checks.py](skills/codecraft/scripts/detect_checks.py) — Monorepo-aware build/test/lint/type command detector (with `--wrap` for `compact_run.py`).
+- [scripts/compact_run.py](skills/codecraft/scripts/compact_run.py) — Zero-dependency command-output compressor with private raw log preservation, zero-test `WARNING` detection, and `--gain` stats.
+- [scripts/compress_memory.py](skills/codecraft/scripts/compress_memory.py) — Deterministic, lossless trimmer and `--budget` checker for `SKILL.md` / `CLAUDE.md` / `AGENTS.md`.
+- [scripts/check_report.py](skills/codecraft/scripts/check_report.py) — Completion report structure validator.
 - [tests/](tests/) — 72 unit and integration tests (`python -B -I -m unittest discover -s tests -v`).
 - [evals/](evals/) — 40-case A/B evaluation suite and run procedure.
 
 ## Token Economy (Zero External Dependencies)
 
-Codecraft v0.2.0 includes native terse output (`terse: off|lite|full`, default `lite`) and command-output compression (`scripts/compact_run.py`) using only the Python standard library — no external binaries, hooks, network calls, or telemetry. Inspired by the feature concepts of [caveman](https://github.com/JuliusBrussee/caveman) and [RTK](https://github.com/rtk-ai/rtk), reimplemented natively with Codecraft's evidence and security invariants intact.
+Codecraft v0.2.0 includes native terse output (`terse: off|lite|full`, default `lite`) and command-output compression (`skills/codecraft/scripts/compact_run.py`) using only the Python standard library — no external binaries, hooks, network calls, or telemetry. Inspired by the feature concepts of [caveman](https://github.com/JuliusBrussee/caveman) and [RTK](https://github.com/rtk-ai/rtk), reimplemented natively with Codecraft's evidence and security invariants intact.

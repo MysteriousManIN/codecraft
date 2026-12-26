@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-SCRIPTS_DIR = Path(__file__).resolve().parent.parent / "scripts"
+SCRIPTS_DIR = Path(__file__).resolve().parent.parent / "skills" / "codecraft" / "scripts"
 sys.path.insert(0, str(SCRIPTS_DIR))
 
 import verify_gate as vg  # noqa: E402
@@ -521,7 +521,7 @@ class CliGateTests(unittest.TestCase):
             self.assertEqual(len(parsed["debug"]), 12)
 
     def test_installed_skill_passes_security_strict_gate(self) -> None:
-        skill_root = Path(__file__).resolve().parent.parent
+        skill_root = Path(__file__).resolve().parent.parent / "skills" / "codecraft"
         with tempfile.TemporaryDirectory() as td:
             repo = _init_repo(Path(td))
             dest = repo / ".claude" / "skills" / "codecraft"

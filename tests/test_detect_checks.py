@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-SCRIPTS_DIR = Path(__file__).resolve().parent.parent / "scripts"
+SCRIPTS_DIR = Path(__file__).resolve().parent.parent / "skills" / "codecraft" / "scripts"
 sys.path.insert(0, str(SCRIPTS_DIR))
 
 import detect_checks as dc  # noqa: E402

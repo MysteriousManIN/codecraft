@@ -18,6 +18,8 @@
   - Update `references/verification.md` Regression check to verify every listed dependent from the Impact Report.
   - Update `references/completion-report.md` for impact closure (approved dependent attribution in `What Changed`, per-dependent checks in `Evidence`, declined/unanalysed items in `Unverified`, no `VERDICT: PASS` while an approved `must change` item is missing/failing) and align trivial-task guidance with `check_report.py`.
   - Update `references/weakness-checklist.md` (Sections A and C).
+- **Package Layout (`skills/codecraft/`):**
+  - Move installable skill files (`SKILL.md`, `LICENSE`, `references/`, `scripts/`) under `skills/codecraft/`, keeping `tests/`, `evals/`, and repo docs at the repository root.
 - **Evals & Tests (`evals/cases.md`, `tests/*`):**
   - Add eval Cases 31–40 to `evals/cases.md` and update `evals/run_eval.md` and `README.md`.
   - Add 8 regression tests (`A1`–`A6`, `C2`, and `--hook-mode --check-fresh` commit freshness) across `tests/test_verify_gate.py` and `tests/test_check_report.py` (72 tests total).

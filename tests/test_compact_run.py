@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
+SCRIPTS = Path(__file__).resolve().parent.parent / "skills" / "codecraft" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 import compact_run as cr  # noqa: E402
 import compress_memory as cm  # noqa: E402

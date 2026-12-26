@@ -124,7 +124,7 @@ Same four headings, same required content; only prose shrinks. See `references/c
 ## 7. Measuring Savings
 
 - Run `python scripts/compact_run.py --gain` for recorded byte savings and a `bytes/4` token estimate.
-- For rigorous evaluation, use the three-arm A/B method (`neither`, `terse only`, `terse + compact_run`) in `evals/run_eval.md` and compare tokens in/out, pass rates, and false-claim rates across models.
+- For rigorous evaluation, use the three-arm A/B method (`neither`, `terse only`, `terse + compact_run`) in `evals/run_eval.md` (located in the source repository, not in the installed skill) and compare tokens in/out, pass rates, and false-claim rates across models.
 
 ## 8. Memory Trimming (`compress_memory.py`)
 
