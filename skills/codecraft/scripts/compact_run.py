@@ -35,6 +35,68 @@ KEEP_FILES = 30
 KEEP_SECONDS = 24 * 3600
 DIAG_RE = re.compile(r"^(?P<f>[^\s:(][^:(]*?)(?:[:(])(?P<l>\d+)(?:[:,]\d+)?\)?\s*[:\-]?\s*(?P<m>.+)$")
 GREP_RE = re.compile(r"^(?P<f>[^:\n]+?):(?:(?P<l>\d+):)?(?P<t>.*)$")
+_PEM_RE = re.compile(
+    r"(-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----)[\s\S]*?(-----END [A-Z0-9 ]*PRIVATE KEY-----|\Z)"
+)
+_URL_CRED_RE = re.compile(r"([a-zA-Z][a-zA-Z0-9+.-]*://[^:\s/@]+:)([^@\s]+)(@)")
+_PROVIDER_KEY_RE = re.compile(
+    r"\b(?:(?:AKIA|ASIA)[0-9A-Z]{16}|sk-ant-[A-Za-z0-9_-]{10,}|sk_(?:live|test)_[A-Za-z0-9]{10,}"
+    r"|sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}"
+    r"|xox[baprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{20,}|npm_[A-Za-z0-9]{20,}"
+    r"|SG\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})\b"
+)
+_JWT_RE = re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b")
+_AUTH_HEADER_RE = re.compile(
+    r"(?im)^(\s*authorization\s*:\s*(?:(?:bearer|basic|token|digest)\s+)?)([^\r\n]+)"
+)
+_COOKIE_HEADER_RE = re.compile(r"(?im)^(\s*(?:set-)?cookie\s*:\s*)([^\r\n]+)")
+_SECRET_NAMES = (
+    r"password|passwd|pwd|pass|secret|secret[-_]?key|client[-_]?secret|api[-_]?key|access[-_]?key|private[-_]?key"
+    r"|token|auth[-_]?token|access[-_]?token|refresh[-_]?token|authorization"
+)
+_ASSIGN_SECRET_RE = re.compile(
+    rf"(?i)(?<![A-Za-z0-9_-])((?:--)?(?P<kq>[\"']?)(?:[A-Za-z0-9]+[-_])*(?:{_SECRET_NAMES})(?P=kq)\s*[:=]\s*)"
+    rf"(?:(?P<vq>[\"'])(?P<qval>[^\r\n]*?)(?P=vq)|(?P<uval>[^\s,;}}\]\r\n]+))"
+)
+_CLI_FLAG_SECRET_RE = re.compile(
+    rf"(?i)(?<![A-Za-z0-9_-])(--(?:[A-Za-z0-9]+[-_])*(?:{_SECRET_NAMES})\s+)"
+    rf"(?:(?P<vq>[\"'])(?P<qval>[^\r\n]*?)(?P=vq)|(?P<uval>[^\s\r\n]+))"
+)
+_SAFE_VALUES = {"passed", "failed", "error", "skipped", "ok", "none", "null", "true", "false"}
+_UNQUOTED_TYPE_RE = re.compile(
+    r"^(?:str|int|float|bool|bytes|dict|list|set|tuple|object|Any"
+    r"|(?:Optional|Union|List|Dict|Set|Tuple|Callable|Sequence|Mapping|Literal|Annotated|Type|Final)\[.*\]?)$"
+)
+_UNQUOTED_ATTR_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+$")
+
+
+def _repl_pem(m: re.Match[str]) -> str:
+    return f"{m.group(1)}\n[REDACTED]\n{m.group(2)}" if m.group(2) else f"{m.group(1)}\n[REDACTED]"
+
+
+def _repl_secret_val(m: re.Match[str]) -> str:
+    prefix = m.group(1)
+    vq = m.group("vq")
+    val = m.group("qval") if vq else m.group("uval")
+    if not val or val == "[REDACTED]" or val.lower() in _SAFE_VALUES:
+        return m.group(0)
+    if not vq:
+        if _UNQUOTED_TYPE_RE.match(val) or "(" in val or val.endswith(")") or _UNQUOTED_ATTR_RE.match(val):
+            return m.group(0)
+    return f"{prefix}{vq}[REDACTED]{vq}" if vq else f"{prefix}[REDACTED]"
+
+
+def redact_secrets(text: str) -> str:
+    """Best-effort secret redaction for command output before printing or logging."""
+    text = _PEM_RE.sub(_repl_pem, text)
+    text = _URL_CRED_RE.sub(r"\1[REDACTED]\3", text)
+    text = _PROVIDER_KEY_RE.sub("[REDACTED]", text)
+    text = _JWT_RE.sub("[REDACTED]", text)
+    text = _AUTH_HEADER_RE.sub(r"\1[REDACTED]", text)
+    text = _COOKIE_HEADER_RE.sub(r"\1[REDACTED]", text)
+    text = _ASSIGN_SECRET_RE.sub(_repl_secret_val, text)
+    text = _CLI_FLAG_SECRET_RE.sub(_repl_secret_val, text)
+    return text
 
 
 # ---------- helpers ----------
@@ -423,6 +485,7 @@ def main() -> int:
         code, raw = 124, (e.stdout or b"").decode("utf-8", "replace") + f"\n[timed out after {args.timeout}s]"
     if code < 0:
         code = 128 - code
+    raw = redact_secrets(raw)
     stamp = time.strftime("%Y%m%d-%H%M%S")
     log = wd / "raw" / f"{stamp}-{os.getpid()}-{hashlib.sha1(' '.join(cmd).encode()).hexdigest()[:6]}.log"
     try:

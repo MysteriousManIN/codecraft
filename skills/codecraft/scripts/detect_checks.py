@@ -136,7 +136,13 @@ def detect(root: Path, depth: int = 3) -> list[dict[str, object]]:
     walk(root, 0)
     ci_runs = _workflow_runs(root)
     if ci_runs:
-        out.append({"dir": ".github/workflows", "cmds": {"ci": " ; ".join(ci_runs[:5])}})
+        out.append(
+            {
+                "dir": ".github/workflows",
+                "trust": "untrusted, review before running",
+                "cmds": {"ci": f"[untrusted, review before running] {' ; '.join(ci_runs[:5])}"},
+            }
+        )
     return out
 
 
@@ -146,13 +152,17 @@ def wrap_commands(results: list[dict[str, object]]) -> list[dict[str, object]]:
     for item in results:
         cmds = item["cmds"]
         assert isinstance(cmds, dict)
+        is_untrusted = "trust" in item
         new_cmds: dict[str, str] = {}
         for kind, cmd in cmds.items():
-            if kind in WRAP_KINDS and not SHELL_OP_RE.search(cmd) and not cmd.startswith(WRAP_PREFIX):
+            if not is_untrusted and kind in WRAP_KINDS and not SHELL_OP_RE.search(cmd) and not cmd.startswith(WRAP_PREFIX):
                 new_cmds[kind] = f"{WRAP_PREFIX}{cmd}"
             else:
                 new_cmds[kind] = cmd
-        wrapped.append({"dir": item["dir"], "cmds": new_cmds})
+        entry: dict[str, object] = {"dir": item["dir"], "cmds": new_cmds}
+        if "trust" in item:
+            entry["trust"] = item["trust"]
+        wrapped.append(entry)
     return wrapped
 
 

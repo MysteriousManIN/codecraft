@@ -30,7 +30,7 @@ Three independent axes. Effort profile (`eco` / `balanced` / `deep`) is unchange
 ## 3. Exempt List and Auto-Suspend
 
 ### Always exact (normal prose or verbatim; never shortened)
-- Code, commands, paths, error messages, raw command output
+- Code, commands, paths, error messages, raw command output (exception: **never print secret values; redact them, even in "exact" or "verbatim" output**)
 - `VERDICT` lines
 - Every `Unverified` item (a full sentence with the reason)
 - Security, data-loss, or irreversible-action warnings
@@ -103,7 +103,7 @@ Every run ends with a footer, which is what `Evidence` cites:
 2. PASS needs `exit=0` and a passed count > 0. `WARNING`, no count, a `raw(...)` fallback with an unclear result, or any failure: open the `raw_log` path from the footer (a ranged read, not a re-run) and quote the real failing lines.
 3. The raw log is output of that run, so freshness rules are unchanged: any edit after the footer time makes it stale.
 4. Do not paste whole raw logs into replies. Quote the failing lines only.
-5. Logs can contain secrets printed by commands. They are `0600` in a `0700` directory outside the repo (`$CODECRAFT_HOME`, default system temp dir), pruned to the newest 30 and 24 hours (note: POSIX `0600`/`0700` mode bits do not apply on Windows). Never commit them, never paste them.
+5. `compact_run.py` redacts common secret patterns before printing or writing raw logs, but pattern redaction is **best effort** — logs must still be treated as sensitive. They are `0600` in a `0700` directory outside the repo (`$CODECRAFT_HOME`, default system temp dir), pruned to the newest 30 and 24 hours (note: POSIX `0600`/`0700` mode bits do not apply on Windows). Never commit them, never paste them.
 
 ## 6. Terse Formats
 

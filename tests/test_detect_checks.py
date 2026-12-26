@@ -119,6 +119,31 @@ class DetectChecksTests(unittest.TestCase):
             for sub, _, kind, expected in markers:
                 self.assertEqual(res[sub][kind], expected, sub)
 
+    def test_workflow_commands_marked_untrusted_and_not_wrapped(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / ".github" / "workflows").mkdir(parents=True)
+            (root / ".github" / "workflows" / "ci.yml").write_text(
+                "jobs:\n  test:\n    steps:\n      - run: pytest; echo EXTRA-FROM-CI\n", encoding="utf-8"
+            )
+            txt_out = subprocess.run(
+                [sys.executable, "-I", str(SCRIPTS_DIR / "detect_checks.py"), "--path", str(root)],
+                capture_output=True,
+                text=True,
+            )
+            self.assertIn("untrusted, review before running", txt_out.stdout)
+
+            json_out = subprocess.run(
+                [sys.executable, "-I", str(SCRIPTS_DIR / "detect_checks.py"), "--path", str(root), "--wrap", "--json"],
+                capture_output=True,
+                text=True,
+            )
+            data = {entry["dir"]: entry for entry in json.loads(json_out.stdout)}
+            ci_entry = data[".github/workflows"]
+            self.assertEqual(ci_entry.get("trust"), "untrusted, review before running")
+            self.assertIn("untrusted, review before running", ci_entry["cmds"]["ci"])
+            self.assertFalse(ci_entry["cmds"]["ci"].startswith(dc.WRAP_PREFIX))
+
 
 if __name__ == "__main__":
     unittest.main()

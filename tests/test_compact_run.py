@@ -176,6 +176,133 @@ class CliTests(unittest.TestCase):
         self.assertEqual(len(logs), 1)
         self.assertEqual(len(logs[0].stem.split("-")), 4)
 
+    def test_redacts_secrets_in_stdout_and_raw_log_across_paths(self):
+        aws = "AKI" + "A1234567890ABCDEF"
+        ant = "sk-" + "ant-api03-abcdef1234567890abcdef"
+        gh = "ghp_" + "1234567890abcdefghij1234567890"
+        jwt = "eyJ" + "hbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6y"
+        db = "postgresql://" + "admin:hunter2secret@db.internal:5432/app"
+        pem_hdr = "-----BEGIN " + "PRIVATE KEY-----"
+        pem_end = "-----END " + "PRIVATE KEY-----"
+        script = (
+            "import sys; "
+            f"print('DB_PASSWORD=hunter2secret'); "
+            f"print('AWS={aws}'); "
+            f"print('ANT={ant}'); "
+            f"print('GH={gh}'); "
+            f"print('JWT={jwt}'); "
+            f"print('URL={db}'); "
+            f"print('{pem_hdr}\\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcw\\n{pem_end}'); "
+            "print('============ 2 passed in 0.05s ============'); "
+            "sys.exit(1)"
+        )
+        r = run(["--", sys.executable, "-c", script], self.env)
+        self.assertEqual(r.returncode, 1)
+        logs = list((Path(self.home.name) / "raw").glob("*.log"))
+        self.assertEqual(len(logs), 1)
+        raw_txt = logs[0].read_text(encoding="utf-8")
+        for secret in ("hunter2secret", aws, ant, gh, jwt, "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcw"):
+            self.assertNotIn(secret, r.stdout)
+            self.assertNotIn(secret, raw_txt)
+        self.assertIn("[REDACTED]", r.stdout)
+        self.assertIn("[REDACTED]", raw_txt)
+        self.assertIn("2 passed", raw_txt)
+
+        # Timeout path also redacts
+        r_to = run(
+            ["--timeout", "0.4", "--", sys.executable, "-c", "import time; print('TOKEN=supersecret99', flush=True); time.sleep(5)"],
+            self.env,
+        )
+        self.assertEqual(r_to.returncode, 124)
+        self.assertNotIn("supersecret99", r_to.stdout)
+        self.assertIn("[REDACTED]", r_to.stdout)
+
+    def test_redact_secrets_defect1_leaks_and_defect2_false_positives(self):
+        pem_begin = "-----BEGIN " + "PRIVATE KEY-----"
+        pw_eq = "pass" + 'word="correct horse battery"'
+        # Defect 1: secrets must be redacted
+        defect1_cases = [
+            ('{"password": "hunter2secret"}', "hunter2secret"),
+            ("{'api_key': 'abc123secretvalue'}", "abc123secretvalue"),
+            ("Authorization: Bearer abc123opaquetoken999", "abc123opaquetoken999"),
+            ("authorization: Basic dXNlcjpwYXNzd29yZA==", "dXNlcjpwYXNzd29yZA=="),
+            (pw_eq, "correct horse battery"),
+            ("--password hunter2secret", "hunter2secret"),
+            ("--token=tok123secret", "tok123secret"),
+            (f"{pem_begin}\nMIIEvQIBADANBgkqhkiG9w0BAQEF", "MIIEvQIBADANBgkqhkiG9w0BAQEF"),
+            ("Cookie: session=abc123secretsession", "abc123secretsession"),
+        ]
+        for raw_in, secret in defect1_cases:
+            out = cr.redact_secrets(raw_in)
+            self.assertNotIn(secret, out, raw_in)
+            self.assertIn("[REDACTED]", out, raw_in)
+
+        # Defect 2: ordinary output must be byte-identical
+        defect2_cases = [
+            "test_auth: FAILED",
+            "tests/x.py::test_token: PASSED",
+            "KeyError: 'user_id'",
+            "AuthError: expected 401 got 200",
+            "author: jane",
+            "primary_key = id",
+            "const key = item.id;",
+            "max_tokens=4096",
+            "sort_keys=True",
+            "password = None",
+            "token: true",
+            "api_key=false",
+            "secret=null",
+        ]
+        for raw_in in defect2_cases:
+            self.assertEqual(cr.redact_secrets(raw_in), raw_in, raw_in)
+
+    def test_e2e_failing_pytest_keeps_test_name_counts_exit_and_redacts_secret(self):
+        script = (
+            "import sys; "
+            "print('============ test session starts ============'); "
+            "print('============ FAILURES ============'); "
+            "print('___________ test_token ___________'); "
+            "print('Authorization: Bearer secret999tok'); "
+            "print('E   assert 401 == 200'); "
+            "print('============ short test summary info ============'); "
+            "print('FAILED tests/test_auth.py::test_token - assert 401 == 200'); "
+            "print('============ 1 failed, 2 passed in 0.05s ============'); "
+            "sys.exit(1)"
+        )
+        r = run(["--", sys.executable, "-c", script], self.env)
+        self.assertEqual(r.returncode, 1)
+        self.assertNotIn("secret999tok", r.stdout)
+        self.assertIn("tests/test_auth.py::test_token", r.stdout)
+        self.assertIn("1 failed, 2 passed", r.stdout)
+        logs = list((Path(self.home.name) / "raw").glob("*.log"))
+        self.assertEqual(len(logs), 1)
+        raw_txt = logs[0].read_text(encoding="utf-8")
+        self.assertNotIn("secret999tok", raw_txt)
+        self.assertIn("tests/test_auth.py::test_token", raw_txt)
+
+    def test_v035_additional_secrets_and_code_syntax_exemptions(self):
+        redact_cases = [
+            ("SECRET_KEY=mysecret123", "mysecret123"),
+            ('{"accessToken": "tok123camel"}', "tok123camel"),
+            ("x-api-key: key123hyphen", "key123hyphen"),
+            ("DB_PASS=hunter2pass", "hunter2pass"),
+            ('{"Authorization": "Bearer hdrtok999"}', "hdrtok999"),
+            ("{'authorization': 'Basic dXNlcjpwYXNz'}", "dXNlcjpwYXNz"),
+        ]
+        for raw_in, secret in redact_cases:
+            out = cr.redact_secrets(raw_in)
+            self.assertNotIn(secret, out, raw_in)
+            self.assertIn("[REDACTED]", out, raw_in)
+
+        keep_cases = [
+            "password: str = Field(...)",
+            "token = get_token()",
+            "secret: Optional[str]",
+            "const token = req.headers.token;",
+        ]
+        for raw_in in keep_cases:
+            self.assertEqual(cr.redact_secrets(raw_in), raw_in, raw_in)
+
     def test_timeout_is_124(self):
         r = run(["--timeout", "0.5", "--", sys.executable, "-c", "import time; time.sleep(5)"], self.env)
         self.assertEqual(r.returncode, 124)

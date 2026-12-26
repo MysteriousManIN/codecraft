@@ -1,5 +1,9 @@
 # Mechanical Hooks for Codecraft
 
+> **Consent required:** Set up hooks only when the user explicitly asks. Show
+> the exact change first. Never add or edit `.claude/settings.json` or
+> `.git/hooks/` on your own. Explain how to remove the hook.
+
 Markdown rules are soft guidance; hooks turn them into deterministic checks.
 Use these snippets to wire `scripts/verify_gate.py` into your workflow.
 
@@ -24,7 +28,7 @@ python scripts/verify_gate.py
 - Blocks on secrets, sensitive files (`.env`, `*.pem`, `id_rsa`), and
   `--allowed-paths` scope violations.
 - Add `--security-strict` to fail on security warnings (disabled TLS,
-  `shell=True`, raw JWTs, `innerHTML`, SQL interpolation, high-entropy strings), <!-- # codecraft:ignore -->
+  unvalidated shell execution, raw JWTs, `innerHTML`, SQL interpolation, high-entropy strings),
   or `--warn-strict` to also fail on debug leftovers.
 
 To use **content-hash stale-PASS detection**:
@@ -110,6 +114,10 @@ python scripts/verify_gate.py
   `python scripts/verify_gate.py --write-baseline` after reviewing existing
   findings. The file stores `{"findings": [{"file", "label", "line_hash"}]}`
   and should be committed for code review.
+- **Approval required for suppressions:** An agent may add or change a
+  suppression (`.codecraft-ignore`, `# codecraft:ignore`) or baseline
+  (`.codecraft-baseline.json` / `--write-baseline`) only after the user
+  approves the exact finding and line.
 - **`--allowed-paths`:** Space-separated `fnmatch` globs or exact file paths (e.g.
   `--allowed-paths "src/a.py" "tests/test_a.py"`). Exact string matches are
   checked before `fnmatch`. Note that in Python `fnmatch`, `*` crosses `/`,
